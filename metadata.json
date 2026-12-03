@@ -1,0 +1,6 @@
+{
+  "name": "Погоня за Лисом — Охрана Деда Мороза",
+  "description": "Зимний 3D-ранер: помоги Деду Морозу из Охраны догнать хитрого лиса с украденными досками по заснеженной железной дороге под северным сиянием.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
