@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  AlertTriangle,
   ArrowDown,
   ArrowLeft,
   ArrowRight,
@@ -8,7 +7,6 @@ import {
   Clapperboard,
   Crosshair,
   FastForward,
-  Lock,
   Pause,
   Play,
   Rewind,
@@ -31,6 +29,11 @@ import {
   SnowballMiniIcon,
   TitleEmblemSvg,
 } from './GameIcons';
+import {
+  LOADER_ART_LANDSCAPE,
+  LOADER_ART_PORTRAIT,
+  useIsPortraitViewport,
+} from './LoadingScreen';
 
 interface GameHUDProps {
   hud: HudSnapshot;
@@ -92,12 +95,12 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onFightQteInput,
   onRetryFightQte,
 }) => {
+  const isPortrait = useIsPortraitViewport();
   const progressPct = Math.round(hud.chaseProgress * 100);
   const rewindPct = Math.round(hud.rewindEnergy * 100);
   const isSnowball = hud.stageMode === 'snowball';
   const lowHp = hud.phase === 'playing' && hud.maxHearts > 1 && hud.hearts === 1;
   const freezePct = Math.max(0, Math.min(100, (hud.lastLifeFreezeRemaining / 7.0) * 100));
-  const stageCfg = getStageConfig(hud.stage);
   const nextStageCfg = getStageConfig(Math.min(2, hud.stage + 1));
 
   return (
@@ -224,12 +227,6 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           <div className="order-1 flex items-center gap-2 sm:gap-2.5">
             <div className="relative shrink-0">
               <SantaPortraitIcon className="h-11 w-11 sm:h-13 sm:w-13 drop-shadow-[0_3px_4px_rgba(6,16,52,0.75)]" />
-              <span
-                className="absolute -bottom-2 left-0 whitespace-nowrap rounded-md border border-[#9cc4ff] bg-[#0b1f59] px-1.5 py-0.5 text-[9.5px] sm:text-[10px] font-black leading-none text-[#ffd84d] tabular-nums"
-                aria-label={`Этап ${hud.stage}: ${stageCfg.label}`}
-              >
-                ЭТ.{hud.stage} · {stageCfg.shortLabel}
-              </span>
             </div>
 
             <div
@@ -344,208 +341,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         </header>
       )}
 
-      {/* Compact Single-Row Status Strip pinned strictly top-right (max 2 badges so forward road stays 100% clear!) */}
-      {hud.phase === 'playing' &&
-        !hud.foxPanicCutsceneActive &&
-        (() => {
-          const badges: Array<{
-            key: string;
-            testId?: string;
-            label: string;
-            cls: string;
-            withRewindIcon?: boolean;
-          }> = [];
-          if (isSnowball) {
-            if (hud.isRewinding) {
-              badges.push({
-                key: 'rewind',
-                testId: 'rewind-active-badge',
-                label: 'РЕВЕРС',
-                cls: 'border-[#f0c784] bg-[#4a3116]/95 text-[#ffdfa8] shadow-[0_2px_0_#241608]',
-                withRewindIcon: true,
-              });
-            }
-            if (hud.snowballSurface === 'ceiling') {
-              badges.push({
-                key: 'surface',
-                testId: 'snowball-surface-badge',
-                label: 'ПО ПОТОЛКУ!',
-                cls: 'border-[#9cf8ff] bg-[#0a4c7a]/95 text-[#b8fcff] shadow-[0_2px_0_#051d42]',
-              });
-            } else if (
-              hud.snowballSurface === 'left_wall' ||
-              hud.snowballSurface === 'right_wall'
-            ) {
-              badges.push({
-                key: 'surface',
-                testId: 'snowball-surface-badge',
-                label: 'ПО СТЕНЕ',
-                cls: 'border-[#7ff9ff] bg-[#0a3c78]/95 text-[#98fbff] shadow-[0_2px_0_#051d42]',
-              });
-            }
-            if (hud.snowballAttachedCount > 0) {
-              badges.push({
-                key: 'skiers',
-                testId: 'snowball-skiers-badge',
-                label: `В КОМЕ: ${hud.snowballAttachedCount}`,
-                cls: 'border-[#ffe27a] bg-[#753e04]/95 text-[#ffea8a] tabular-nums shadow-[0_2px_0_#3a1d02]',
-              });
-            }
-            if (hud.snowballSpeedKmh > 0) {
-              badges.push({
-                key: 'speed',
-                testId: 'snowball-speed-badge',
-                label: `${hud.snowballSpeedKmh} КМ/Ч`,
-                cls: 'border-[#a8e9ff] bg-[#0c3778]/95 text-[#e4f8ff] tabular-nums shadow-[0_2px_0_#061a42]',
-              });
-            }
-          } else {
-            if (hud.foxBrownTurboActive) {
-              badges.push({
-                key: 'turbo',
-                testId: 'brown-turbo-badge',
-                label: 'ТУРБО ЛИСА ×2',
-                cls: 'border-[#f2c478] bg-[#5c3110]/95 text-[#ffdf9e] shadow-[0_2px_0_#2b1405]',
-              });
-            }
-            if (hud.isRewinding) {
-              badges.push({
-                key: 'rewind',
-                testId: 'rewind-active-badge',
-                label: 'РЕВЕРС',
-                cls: 'border-[#f0c784] bg-[#4a3116]/95 text-[#ffdfa8] shadow-[0_2px_0_#241608]',
-                withRewindIcon: true,
-              });
-            }
-            if (hud.wallRunKind !== null) {
-              badges.push({
-                key: 'wallrun',
-                testId: 'wallrun-badge',
-                label:
-                  hud.wallRunKind === 'brick_building'
-                    ? 'ПО СТЕНЕ'
-                    : hud.wallRunKind === 'snowdrift_wall'
-                      ? 'ПО СУГРОБУ'
-                      : 'ПО БИЛБОРДУ',
-                cls: 'border-[#7ff9ff] bg-[#0a3c78]/95 text-[#98fbff] shadow-[0_2px_0_#051d42]',
-              });
-            }
-            if (hud.boostActive) {
-              badges.push({
-                key: 'boost',
-                label: 'ЩИТ ×1.25',
-                cls: 'border-[#9cf8ff] bg-[#0a4c7a]/95 text-[#a8fbff] shadow-[0_2px_0_#062542]',
-              });
-            }
-            if (hud.iceGlideActive) {
-              badges.push({
-                key: 'ice',
-                label: 'ЛЁД',
-                cls: 'border-[#a8e9ff] bg-[#0c4d94]/95 text-[#d4f6ff] shadow-[0_2px_0_#06254a]',
-              });
-            }
-            if (hud.combo >= 5) {
-              badges.push({
-                key: 'combo',
-                label: `×${hud.combo}`,
-                cls: 'border-[#ffe27a] bg-[#753e04]/95 text-[#ffea8a] tabular-nums shadow-[0_2px_0_#3a1d02]',
-              });
-            }
-          }
-          const visibleBadges = badges.slice(0, 2);
-          if (visibleBadges.length === 0) return null;
-          return (
-            <div className="flex justify-end px-3 pt-1 sm:px-5">
-              <div className="flex flex-nowrap items-center justify-end gap-1.5">
-                {visibleBadges.map((b) => (
-                  <span
-                    key={b.key}
-                    data-testid={b.testId}
-                    className={`flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[10px] font-black tracking-wide sm:text-[11px] ${b.cls}`}
-                  >
-                    {b.withRewindIcon && <Rewind className="h-3 w-3 fill-current" />}
-                    <span>{b.label}</span>
-                  </span>
-                ))}
-              </div>
-            </div>
-          );
-        })()}
-
-      {/* Approaching Wall-Only Abyss Warning Banner (Stage 1) */}
-      {hud.phase === 'playing' &&
-        !isSnowball &&
-        hud.requiredWallHint !== 0 &&
-        !hud.lastLifeFreezeActive &&
-        !hud.foxPanicCutsceneActive &&
-        !hud.isRewinding && (
-          <div
-            data-testid="wall-only-warning"
-            className="pointer-events-none fixed left-1/2 top-[116px] z-20 -translate-x-1/2 px-2 sm:top-[10vh]"
-          >
-            <div className="flex items-center gap-1.5 -skew-x-12 border-2 border-[#090b12] bg-[#ffd426] px-3 py-1 text-[#090b12] shadow-[4px_4px_0_#090b12] sm:px-4 sm:py-1">
-              <AlertTriangle className="h-4 w-4 shrink-0 skew-x-12 text-[#c8101c]" />
-              <span className="skew-x-12 whitespace-nowrap text-xs font-black uppercase tracking-wider sm:text-sm">
-                {hud.requiredWallHint === -1
-                  ? '<<< НА ЛЕВУЮ СТЕНУ!'
-                  : 'НА ПРАВУЮ СТЕНУ! >>>'}
-              </span>
-            </div>
-          </div>
-        )}
-
-      {/* Stage 2 Snowball Surface Transition & Cliff Drop Warning Banner */}
-      {hud.phase === 'playing' &&
-        isSnowball &&
-        Boolean(hud.snowballSurfaceHint) &&
-        !hud.lastLifeFreezeActive &&
-        !hud.isRewinding && (
-          <div
-            data-testid="snowball-surface-warning"
-            className="pointer-events-none fixed left-1/2 top-[116px] z-20 -translate-x-1/2 px-2 sm:top-[10vh]"
-          >
-            <div
-              className={`flex items-center gap-1.5 -skew-x-12 border-2 border-[#090b12] px-3 py-1 shadow-[4px_4px_0_#090b12] sm:px-4 sm:py-1 ${
-                hud.snowballSurfaceHint === 'cliff'
-                  ? 'bg-[#ff424e] text-[#fff8e0]'
-                  : hud.snowballSurfaceHint === 'ceiling'
-                    ? 'bg-[#46ebff] text-[#071636]'
-                    : 'bg-[#ffd426] text-[#090b12]'
-              }`}
-            >
-              <AlertTriangle
-                className={`h-4 w-4 shrink-0 skew-x-12 ${
-                  hud.snowballSurfaceHint === 'cliff' ? 'text-[#fff3a6]' : 'text-[#c8101c]'
-                }`}
-              />
-              <span className="skew-x-12 whitespace-nowrap text-xs font-black uppercase tracking-wider sm:text-sm">
-                {hud.snowballSurfaceHint === 'left_wall'
-                  ? '<<< НА ЛЕВУЮ СТЕНУ!'
-                  : hud.snowballSurfaceHint === 'right_wall'
-                    ? 'НА ПРАВУЮ СТЕНУ! >>>'
-                    : hud.snowballSurfaceHint === 'ceiling'
-                      ? '▲ ПЕРЕХОД НА ПОТОЛОК!'
-                      : 'ОБРЫВ ВПЕРЕДИ!'}
-              </span>
-            </div>
-          </div>
-        )}
-
       {/* ==================== PRE-TURBO CATCH ZOOM MINI-CUTSCENE ==================== */}
       {hud.phase === 'playing' && hud.foxPanicCutsceneActive && (
         <div
           data-testid="fox-panic-cutscene"
           className="pointer-events-none fixed inset-0 z-25 flex flex-col justify-between"
         >
-          <div className="flex h-[8.5vh] min-h-[48px] w-full items-center justify-between bg-[#05060c] px-4 sm:px-7">
-            <div className="flex items-center gap-2 font-mono text-xs font-black uppercase tracking-widest text-[#ff6b52]">
-              <span className="inline-block h-2.5 w-2.5 animate-pulse rounded-full bg-[#ff2a38]" />
-              <span>ПОГОНЯ · ДЕД МОРОЗ ДОГОНЯЕТ!</span>
-            </div>
-            <span className="rounded-md border border-[#f5c76e] bg-[#4f290b] px-2.5 py-0.5 text-[11px] font-black uppercase tracking-wider text-[#ffe29e]">
-              ТРЕВОГА!
-            </span>
-          </div>
+          <div className="h-[8.5vh] min-h-[44px] w-full bg-[#05060c]" />
 
           <div
             aria-hidden="true"
@@ -555,11 +357,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             }}
           />
 
-          <div className="flex h-[11vh] min-h-[62px] w-full items-center justify-center bg-[#05060c] px-4 text-center sm:px-10">
-            <p className="max-w-2xl text-base font-black tracking-wide text-[#ffe8ad] sm:text-xl">
-              {hud.foxPanicCaption}
-            </p>
-          </div>
+          <div className="h-[10vh] min-h-[54px] w-full bg-[#05060c]" />
         </div>
       )}
 
@@ -783,27 +581,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             />
           )}
 
-          {/* Top Cinema Letterbox Bar (No scene counter — clean cinema frame!) */}
-          <div className="relative z-10 flex h-[9.5vh] min-h-[54px] w-full items-center justify-between bg-[#040712] px-4 sm:px-7">
-            <div className="flex items-center gap-3 text-xs font-black tracking-widest text-[#9bbcff] uppercase">
-              {hud.cutsceneAlarmActive && (
-                <span className="inline-flex items-center gap-1.5 rounded-md border border-[#ff6b76] bg-[#7a0c16] px-2.5 py-0.5 text-[11px] font-black text-[#ffe4e6]">
-                  <AlertTriangle className="h-3.5 w-3.5 text-[#ffd84d]" />
-                  ТРЕВОГА · СИГНАЛИЗАЦИЯ!
-                </span>
-              )}
-              {hud.finaleStyleMode === 'matrix' && (
-                <span className="inline-flex items-center gap-1.5 rounded-md border border-[#4dff88] bg-[#083b1c] px-2.5 py-0.5 font-mono text-[11px] font-black text-[#9dffbc]">
-                  BULLET TIME · 360°
-                </span>
-              )}
-              {hud.finaleStyleMode === 'retro_jp' && (
-                <span className="inline-flex items-center gap-1.5 rounded-md border border-[#ffbe55] bg-[#6e1a0c] px-2.5 py-0.5 text-[11px] font-black text-[#ffe6a8]">
-                  КУНГ-ФУ · ФИНАЛЬНАЯ СХВАТКА!
-                </span>
-              )}
-            </div>
-
+          {/* Top Cinema Letterbox Bar (Clean — zero obvious top captions!) */}
+          <div className="relative z-10 flex h-[8.5vh] min-h-[50px] w-full items-center justify-end bg-[#040712] px-4 sm:px-7">
             <button
               type="button"
               data-testid="skip-cutscene-btn"
@@ -818,14 +597,16 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             </button>
           </div>
 
-          {/* Bottom Cinema Letterbox Bar with Russian Subtitles */}
-          <div className="relative z-10 flex h-[12vh] min-h-[68px] w-full items-center justify-center bg-[#040712] px-5 text-center sm:px-10">
-            <p
-              data-testid="cutscene-caption"
-              className="max-w-2xl text-base font-extrabold tracking-wide text-[#fff6dc] sm:text-xl"
-            >
-              {hud.cutsceneCaption}
-            </p>
+          {/* Bottom Cinema Letterbox Bar */}
+          <div className="relative z-10 flex h-[9.5vh] min-h-[54px] w-full items-center justify-center bg-[#040712] px-5 text-center sm:px-10">
+            {hud.cutsceneCaption && (
+              <p
+                data-testid="cutscene-caption"
+                className="max-w-2xl text-sm font-extrabold tracking-wide text-[#fff6dc] sm:text-lg"
+              >
+                {hud.cutsceneCaption}
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -881,23 +662,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   </div>
                 </div>
 
-                {/* Center: Round Counter + Active Camera Angle Cut Badge */}
-                <div className="order-3 flex w-full items-center justify-center gap-2 sm:order-2 sm:w-auto">
+                {/* Center: Compact Round Counter ONLY (zero verbose camera badge!) */}
+                <div className="order-3 flex w-full items-center justify-center sm:order-2 sm:w-auto">
                   <span
                     data-testid="qte-round-badge"
                     className="rounded-md border border-[#ffd84d] bg-[#1b2b66] px-2.5 py-1 font-mono text-xs font-black tracking-wider text-[#ffe98a] tabular-nums"
                   >
                     РАУНД {qte.round}/{qte.totalRounds}
-                  </span>
-                  <span
-                    data-testid="qte-camera-badge"
-                    className={`rounded-md border px-2.5 py-1 text-[11px] font-black uppercase tracking-wider ${
-                      isMatrix
-                        ? 'border-[#4dff88] bg-[#083b1c] text-[#9dffbc]'
-                        : 'border-[#ffbe55] bg-[#6e1a0c] text-[#ffe6a8]'
-                    }`}
-                  >
-                    {qte.cameraBadge}
                   </span>
                 </div>
 
@@ -1015,16 +786,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 </div>
               )}
 
-              {/* Bottom Cinema Control Hint Bar */}
-              <div className="relative z-10 flex min-h-[58px] w-full items-center justify-center bg-[#040712]/96 px-4 py-2 text-center">
-                <p className="max-w-2xl text-xs font-extrabold tracking-wide text-[#fff2cc] sm:text-base">
-                  {qte.phase === 'ko_outro'
-                    ? 'НОКАУТ! Дед Мороз отправляет Лиса в сугроб!'
-                    : qte.promptActive
-                      ? `ЖМИ [${qte.keyLabel}] (или нажми на кружок), чтобы ${isParry ? 'отбить удар Лиса' : 'ударить в ответ'}!`
-                      : 'Следи за сменой камеры и готовься нажать клавишу в кружке!'}
-                </p>
-              </div>
+              {/* Clean Bottom Cinema Letterbox Bar */}
+              <div className="relative z-10 h-[6.5vh] min-h-[38px] w-full bg-[#040712]/96" />
 
               {/* Defeat Retry Dialog (if Santa loses all 3 hearts in QTE duel) */}
               {qte.phase === 'defeat' && (
@@ -1071,11 +834,37 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           );
         })()}
 
-      {/* ==================== TITLE SCREEN OVERLAY ==================== */}
+      {/* ==================== MAIN MENU OVERLAY (Blurred Loader Photo + Title + "БЕГИ ДЕД!") ==================== */}
       {hud.phase === 'title' && (
-        <div className="flex flex-1 flex-col justify-between px-4 py-6 sm:px-8 sm:py-8">
-          {/* Upper Sky Negative-Space Title Lockup + Cutscene Replay & Audio Toggle */}
-          <div className="relative flex w-full flex-col items-center pt-1 sm:pt-3">
+        <div
+          data-testid="main-menu"
+          className="pointer-events-auto relative flex flex-1 flex-col justify-between overflow-hidden px-5 py-7 sm:px-8 sm:py-9"
+        >
+          {/* Blurred Photo of the Loader Artwork (direct CSS filter on img — zero backdrop-filter!) */}
+          <img
+            src={isPortrait ? LOADER_ART_PORTRAIT : LOADER_ART_LANDSCAPE}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover object-center"
+            style={{
+              filter: 'blur(13px) saturate(1.14) brightness(0.84)',
+              transform: 'scale(1.24) translateY(5%)',
+            }}
+          />
+
+          {/* Soft Comic-Navy Contrast Scrim */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(6, 18, 56, 0.32) 0%, rgba(8, 22, 68, 0.16) 48%, rgba(6, 18, 58, 0.56) 84%, rgba(5, 14, 46, 0.88) 100%)',
+            }}
+          />
+
+          {/* Top Bar: Clean Game Title + Compact Corner Icon Controls */}
+          <div className="relative z-10 flex w-full flex-col items-center pt-3 sm:pt-4">
             <div className="absolute right-0 top-0 flex items-center gap-2">
               <button
                 type="button"
@@ -1085,10 +874,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 }}
                 aria-label="Смотреть заставку"
                 title="Смотреть заставку"
-                className="pointer-events-auto flex h-11 items-center gap-1.5 rounded-xl border-2 border-[#cfe4ff] bg-[#133894]/95 px-3 text-xs font-extrabold tracking-wide text-white shadow-[0_3px_0_#07143b] transition-transform hover:bg-[#1b49bd] active:translate-y-0.5"
+                className="flex h-11 w-11 items-center justify-center rounded-xl border-2 border-[#090d18] bg-[#163f9e]/95 text-[#ffd84d] shadow-[0_4px_0_#07143b] transition-transform hover:bg-[#1e50c4] active:translate-y-0.5"
               >
-                <Clapperboard className="h-4 w-4 text-[#ffd84d]" />
-                <span className="hidden sm:inline">ЗАСТАВКА</span>
+                <Clapperboard className="h-5 w-5" />
               </button>
 
               <button
@@ -1098,29 +886,22 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   onToggleMute();
                 }}
                 aria-label={hud.muted ? 'Включить звук' : 'Выключить звук'}
-                className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-xl border-2 border-[#cfe4ff] bg-[#133894]/95 text-white shadow-[0_3px_0_#07143b] transition-transform hover:bg-[#1b49bd] active:translate-y-0.5"
+                className="flex h-11 w-11 items-center justify-center rounded-xl border-2 border-[#090d18] bg-[#163f9e]/95 text-white shadow-[0_4px_0_#07143b] transition-transform hover:bg-[#1e50c4] active:translate-y-0.5"
               >
                 {hud.muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
               </button>
             </div>
 
-            <TitleEmblemSvg className="w-[310px] sm:w-[430px]" />
+            <TitleEmblemSvg className="mt-8 w-[310px] sm:mt-4 sm:w-[500px]" />
           </div>
 
-          {/* Lower Safe Margin: Tour Selector + Primary Start CTA + Single Flat Control Hint Line */}
-          <div className="flex flex-col items-center gap-3 pb-2 sm:pb-4">
-            {hud.bestScore > 0 && (
-              <div className="hud-stroke-sm text-sm font-extrabold tracking-wider text-[#ffe273] tabular-nums">
-                РЕКОРД: {hud.bestScore}
-              </div>
-            )}
-
-            {/* 2-Stage Campaign Selector (Stage 2 locked until Stage 1 is completed) */}
-            <div className="flex flex-col items-center gap-1.5">
+          {/* Center-Bottom Primary Comic Action CTA */}
+          <div className="relative z-10 flex flex-col items-center gap-4 pb-8 sm:pb-10">
+            {hud.stage2Unlocked && (
               <div
                 role="group"
                 aria-label="Выбор тура"
-                className="pointer-events-auto inline-flex items-center gap-1 rounded-xl border-2 border-[#9ec5ff] bg-[#0a1d52]/95 p-1 shadow-[0_4px_0_#061133]"
+                className="inline-flex items-center gap-1.5 rounded-2xl border-[3px] border-[#090d18] bg-[#0a1d52]/95 p-1.5 shadow-[0_5px_0_#061133]"
               >
                 <button
                   type="button"
@@ -1129,49 +910,31 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     e.currentTarget.blur();
                     onSelectStage(1);
                   }}
-                  className={`rounded-lg px-3.5 py-2 text-xs font-black uppercase tracking-wider transition-colors sm:px-4 ${
+                  className={`rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider transition-colors sm:text-sm ${
                     selectedStage === 1
                       ? 'bg-[#ffd426] text-[#091538]'
                       : 'text-[#cde0ff] hover:text-white'
                   }`}
                 >
-                  1 · ГОРОД
+                  1 · ПОГОНЯ
                 </button>
                 <button
                   type="button"
                   data-testid="select-stage-2"
-                  disabled={!hud.stage2Unlocked}
-                  aria-disabled={!hud.stage2Unlocked}
-                  title={
-                    hud.stage2Unlocked
-                      ? '2-й тур: Спуск снежным комом с горы'
-                      : 'Пройдите 1-й тур, чтобы открыть 2-й тур'
-                  }
                   onClick={(e) => {
                     e.currentTarget.blur();
-                    if (hud.stage2Unlocked) onSelectStage(2);
+                    onSelectStage(2);
                   }}
-                  className={`flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-black uppercase tracking-wider transition-colors sm:px-4 ${
-                    !hud.stage2Unlocked
-                      ? 'cursor-not-allowed bg-[#08153d]/80 text-[#7390c4] opacity-75'
-                      : selectedStage === 2
-                        ? 'bg-[#46e3ff] text-[#051a33]'
-                        : 'text-[#cde0ff] hover:text-white'
+                  className={`rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider transition-colors sm:text-sm ${
+                    selectedStage === 2
+                      ? 'bg-[#46e3ff] text-[#051a33]'
+                      : 'text-[#cde0ff] hover:text-white'
                   }`}
                 >
-                  {!hud.stage2Unlocked && <Lock className="h-3.5 w-3.5 shrink-0" />}
-                  <span>2 · СНЕЖНЫЙ КОМ</span>
+                  2 · СНЕЖНЫЙ КОМ
                 </button>
               </div>
-              {!hud.stage2Unlocked && (
-                <p
-                  data-testid="stage-2-locked-hint"
-                  className="hud-stroke-sm text-center text-[11px] font-bold tracking-wide text-[#a8cbff]"
-                >
-                  Пройдите 1-й тур, чтобы открыть спуск снежным комом
-                </p>
-              )}
-            </div>
+            )}
 
             <button
               type="button"
@@ -1180,22 +943,11 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 e.currentTarget.blur();
                 onStart();
               }}
-              className="pointer-events-auto flex items-center gap-3 rounded-2xl border-[3px] border-[#fff5cf] bg-[#df2026] px-10 py-3 text-2xl font-black tracking-wider text-white shadow-[0_6px_0_#7f0c11,0_12px_28px_rgba(5,12,42,0.65)] transition-transform hover:-translate-y-0.5 hover:bg-[#f0282e] active:translate-y-1 sm:px-12 sm:py-4 sm:text-3xl"
+              className="flex cursor-pointer items-center gap-3 rounded-2xl border-[4px] border-[#090d18] bg-gradient-to-b from-[#ff3b3f] via-[#e61d24] to-[#bd0f17] px-11 py-4 text-2xl font-black tracking-wider text-white shadow-[0_8px_0_#090d18,0_16px_36px_rgba(4,10,36,0.75)] transition-transform hover:-translate-y-1 hover:brightness-110 active:translate-y-1 sm:px-16 sm:py-5 sm:text-4xl"
             >
-              <Play className="h-7 w-7 fill-white" />
-              <span>ИГРАТЬ</span>
+              <Play className="h-7 w-7 fill-white sm:h-9 sm:w-9" />
+              <span className="comic-ink-text">БЕГИ ДЕД!</span>
             </button>
-
-            <p className="hud-stroke-sm hidden text-center text-xs font-bold tracking-wide text-[#dceaff] sm:block sm:text-sm">
-              {selectedStage === 2
-                ? '← → Руление по склону, стенам и потолку · E / Shift Возврат времени'
-                : '← → Полосы · ↑ / Пробел Прыжок (×2 Сальто!) · Прыжок + ←/→ Бег по стенам · ↓ Подкат · E / Shift Время'}
-            </p>
-            <p className="hud-stroke-sm text-center text-[11px] font-bold tracking-wide text-[#dceaff] sm:hidden">
-              {selectedStage === 2
-                ? 'Кнопки ◀ ▶ или свайпы влево/вправо · Удерживайте ВРЕМЯ для реверса'
-                : 'Свайпы или кнопки внизу · Двойной прыжок = Сальто!'}
-            </p>
           </div>
         </div>
       )}
@@ -1406,7 +1158,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               ПРОДОЛЖЕНИЕ СЛЕДУЕТ...
             </h2>
             <p className="mt-2.5 text-sm font-bold leading-relaxed text-[#d4e5ff] sm:text-base">
-              Снежный ком растаял у подножия горы, но схватка Деда Мороза и Лиса только начинается!
+              Ком развалился о сетку теннисного корта, лось унёс мешок в чащу, а схватка Деда Мороза и Лиса только начинается!
             </p>
 
             <div className="my-5 grid grid-cols-3 gap-2.5 rounded-2xl border-2 border-[#3d68c7] bg-[#081642] p-3.5 text-center">
@@ -1450,65 +1202,76 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           className="flex items-end justify-between gap-3 px-3.5 pb-3.5 sm:px-5 sm:pb-4"
           style={{ paddingBottom: 'max(0.9rem, env(safe-area-inset-bottom))' }}
         >
-          {/* Left column: Rewind gauge + Large Mobile Left/Right lane buttons */}
+          {/* Left column: Icon-Only Circular Rewind Button + Large Mobile Left/Right lane buttons */}
           <div className="flex flex-col items-start gap-2.5">
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="rewind-button"
-              disabled={!hud.rewindReady && !hud.isRewinding}
-              onContextMenu={(e) => e.preventDefault()}
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                e.currentTarget.blur();
-                if (hud.rewindReady || hud.isRewinding) onRewindStart();
-              }}
-              onPointerUp={(e) => {
-                e.stopPropagation();
-                onRewindEnd();
-              }}
-              onPointerLeave={onRewindEnd}
-              onPointerCancel={onRewindEnd}
-              aria-label="Удерживайте для возврата времени назад (клавиша E или Shift)"
-              className={`pointer-events-auto flex touch-none select-none items-center gap-2.5 rounded-2xl border-2 px-3 py-2 text-left transition-transform sm:gap-2.5 sm:px-3 sm:py-2 ${
-                hud.isRewinding
-                  ? 'scale-[0.98] border-[#ffd894] bg-[#5c3a14]/95 text-[#ffe6b8] shadow-[0_2px_0_#2b1a07]'
-                  : hud.rewindReady
-                    ? 'border-[#ffe48a] bg-[#163682]/95 text-white shadow-[0_4px_0_#07143b] hover:bg-[#1f48a8] active:translate-y-0.5'
-                    : 'border-[#4a6cb8]/80 bg-[#0b1f54]/85 text-[#9eb8e8] opacity-85'
-              }`}
-            >
-              <div
-                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 sm:h-9 sm:w-9 ${
-                  hud.isRewinding
-                    ? 'border-[#ffe0a3] bg-[#8f5c1f] text-[#fff1d1]'
-                    : hud.rewindReady
-                      ? 'border-[#fff1ad] bg-[#d98a14] text-white'
-                      : 'border-[#4969b5] bg-[#10296b] text-[#7fa2e0]'
-                }`}
-              >
-                <Rewind className="h-5 w-5 fill-current" />
-              </div>
-
-              <div className="flex min-w-[108px] flex-col gap-1 sm:min-w-[118px]">
-                <div className="flex items-center justify-between gap-2 text-[11px] font-black tracking-wide">
-                  <span>{hud.isRewinding ? 'РЕВЕРС...' : 'ВРЕМЯ'}</span>
-                  <span className="tabular-nums text-[#ffd85c]">{rewindPct}%</span>
-                </div>
-                <div className="h-2.5 w-full overflow-hidden rounded-full border border-[#8fb6ff]/60 bg-[#07143b]">
-                  <div
-                    className={`h-full rounded-full transition-[width] duration-75 ${
-                      hud.isRewinding
-                        ? 'bg-[#e3a857]'
-                        : hud.rewindReady
-                          ? 'bg-[#ffc82c]'
-                          : 'bg-[#4f8dff]'
-                    }`}
-                    style={{ width: `${rewindPct}%` }}
-                  />
-                </div>
-              </div>
-            </button>
+            {(() => {
+              const r = 24;
+              const circ = 2 * Math.PI * r;
+              const offset = circ * (1 - Math.max(0, Math.min(1, rewindPct / 100)));
+              return (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="rewind-button"
+                  disabled={!hud.rewindReady && !hud.isRewinding}
+                  onContextMenu={(e) => e.preventDefault()}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.currentTarget.blur();
+                    if (hud.rewindReady || hud.isRewinding) onRewindStart();
+                  }}
+                  onPointerUp={(e) => {
+                    e.stopPropagation();
+                    onRewindEnd();
+                  }}
+                  onPointerLeave={onRewindEnd}
+                  onPointerCancel={onRewindEnd}
+                  aria-label={`Возврат времени: ${rewindPct}% (клавиша E или Shift)`}
+                  title="Возврат времени [E / Shift]"
+                  className={`pointer-events-auto relative flex h-14 w-14 touch-none select-none items-center justify-center rounded-full border-[3px] border-[#090d18] transition-transform sm:h-16 sm:w-16 ${
+                    hud.isRewinding
+                      ? 'scale-95 bg-[#8f5c1f] text-[#fff1d1] shadow-[0_3px_0_#090d18]'
+                      : hud.rewindReady
+                        ? 'bg-[#133894]/95 text-white shadow-[0_5px_0_#090d18] hover:scale-105 hover:bg-[#1c4ec4] active:translate-y-0.5'
+                        : 'bg-[#0b1f54]/85 text-[#7ea2e0] opacity-80 shadow-[0_3px_0_#090d18]'
+                  }`}
+                >
+                  {/* Radial Circular Charge Ring (Icon-Only — Zero Text!) */}
+                  <svg
+                    viewBox="0 0 56 56"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
+                  >
+                    <circle
+                      cx="28"
+                      cy="28"
+                      r={r}
+                      fill="none"
+                      stroke="rgba(255,255,255,0.18)"
+                      strokeWidth="4.5"
+                    />
+                    <circle
+                      cx="28"
+                      cy="28"
+                      r={r}
+                      fill="none"
+                      stroke={
+                        hud.isRewinding
+                          ? '#ffe09e'
+                          : hud.rewindReady
+                            ? '#ffd426'
+                            : '#5da0ff'
+                      }
+                      strokeWidth="4.5"
+                      strokeLinecap="round"
+                      strokeDasharray={circ}
+                      strokeDashoffset={offset}
+                    />
+                  </svg>
+                  <Rewind className="relative z-10 h-6 w-6 fill-current sm:h-7 sm:w-7" />
+                </button>
+              );
+            })()}
 
             {/* Extra-Large Mobile Touch Lane Controls (◀ ▶ in Stage 1; ◀ on left in Stage 2) */}
             {!isSnowball ? (

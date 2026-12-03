@@ -323,6 +323,104 @@ export function computeWarehouseRoofTopY(localX: number): number {
   return 9.71 - 0.3764 * Math.abs(localX);
 }
 
+export interface FoxChimneyApproachSample {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  phase: 'sneak' | 'tie' | 'vault' | 'drop';
+  phaseProgress: number;
+  ropeDropProgress: number;
+}
+
+/**
+ * Collision-free Act 1 trajectory for Fox approaching the brick warehouse chimney,
+ * tying his grappling rope cleanly OUTSIDE the snowy rim, and vaulting HIGH OVER the rim
+ * (`rimTopY = 10.88`, `rimLocalX ∈ [-5.91, -3.69]`) straight down the hollow center (`-4.8`).
+ */
+export function evaluateFoxChimneyApproachArc(
+  p: number,
+  workshopX: number,
+  workshopZ: number,
+  chimneyLocalX = -4.8,
+  chimneyLocalZ = -4.8,
+): FoxChimneyApproachSample {
+  const clamped = Math.max(0, Math.min(1, p));
+  const startLocalX = 0.2;
+  const startLocalZ = -3.8;
+  // Stand safely outside the snowy chimney rim (-3.69) with generous clearance for snout & paws!
+  const standLocalX = chimneyLocalX + 1.88; // -2.92
+  const standLocalZ = chimneyLocalZ; // -4.8
+  const standY = computeWarehouseRoofTopY(standLocalX) + 0.05;
+  const chimCenterX = workshopX + chimneyLocalX;
+  const chimCenterZ = workshopZ + chimneyLocalZ;
+  const vaultApexY = 12.18; // Safely > 1.3m above chimney rim top (10.88)
+
+  if (clamped < 0.36) {
+    const u = clamped / 0.36;
+    const ease = u * u * (3 - 2 * u);
+    const localX = startLocalX + (standLocalX - startLocalX) * ease;
+    const localZ = startLocalZ + (standLocalZ - startLocalZ) * ease;
+    const y = computeWarehouseRoofTopY(localX) + 0.05;
+    const yaw = Math.atan2(startLocalX - standLocalX, startLocalZ - standLocalZ);
+    return {
+      x: workshopX + localX,
+      y,
+      z: workshopZ + localZ,
+      yaw,
+      phase: 'sneak',
+      phaseProgress: u,
+      ropeDropProgress: 0,
+    };
+  }
+
+  if (clamped < 0.68) {
+    const u = (clamped - 0.36) / 0.32;
+    return {
+      x: workshopX + standLocalX,
+      y: standY,
+      z: workshopZ + standLocalZ,
+      yaw: Math.PI * 0.5, // Facing -X toward the chimney rim
+      phase: 'tie',
+      phaseProgress: u,
+      ropeDropProgress: Math.max(0, Math.min(1, (u - 0.15) / 0.78)),
+    };
+  }
+
+  // Vault UP high above the snowy rim BEFORE moving horizontally over the opening, then drop straight down center!
+  const u = (clamped - 0.68) / 0.32;
+  if (u < 0.48) {
+    const v = u / 0.48;
+    // Fast vertical rise so Fox clears rimTopY (10.88) BEFORE entering rim X range (-3.69)!
+    const riseEase = 1 - Math.pow(1 - v, 2.5);
+    const horizEase = Math.pow(v, 1.9);
+    const localX = standLocalX + (chimneyLocalX - standLocalX) * horizEase;
+    const y = standY + (vaultApexY - standY) * riseEase;
+    return {
+      x: workshopX + localX,
+      y,
+      z: chimCenterZ,
+      yaw: Math.PI * 0.5,
+      phase: 'vault',
+      phaseProgress: v,
+      ropeDropProgress: 1,
+    };
+  }
+
+  // Centered directly above hollow chimney opening (-4.8, -4.8) — drop cleanly straight down!
+  const d = (u - 0.48) / 0.52;
+  const dropEase = d * d * (1.6 - 0.6 * d);
+  return {
+    x: chimCenterX,
+    y: vaultApexY + (5.2 - vaultApexY) * dropEase,
+    z: chimCenterZ,
+    yaw: Math.PI,
+    phase: 'drop',
+    phaseProgress: d,
+    ropeDropProgress: 1,
+  };
+}
+
 export interface FoxEscapePoseSample {
   x: number;
   y: number;

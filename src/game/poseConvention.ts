@@ -113,148 +113,192 @@ export function computeTorsoUpVector(bodyRx: number, bodyRz = 0): Vec3 {
 }
 
 /**
- * Computes anatomically verified joint poses for the Post-Stage-1 Catch & Snowball Cutscene.
+ * Computes anatomically verified joint poses for the Post-Stage-1 Catch & Snowball Cutscene:
+ * - Phase 0 (`0..1.65s`): Both Fox (ahead) and Santa (behind) sprint hard down the snow path!
+ * - Phase 1 (`1.65..2.60s`): Mid-stride, Santa leaps forward in a diving tackle onto the running Fox!
+ * - Phase 2 (`>= 2.60s`): Comic BOOM impact -> instant full-size giant snowball (characters vanish inside).
  */
 export function computeCatchCutscenePoses(t: number): DualCharacterCutscenePoses {
-  const p = clamp(t / 3.4, 0, 1);
-  const tackleP = smoothstep(p, 0.08, 0.55);
-
-  if (p < 0.55) {
-    // Santa dives FORWARD with both arms outstretched forward toward Fox (`+1.75 rad`, never `-1.45`!)
-    // Fox spins around in alarm throwing both paws UP & FORWARD (`+1.85 rad`, outward Z)!
+  if (t < 1.65) {
+    // Active high-speed sprint chase one after the other!
+    const sRun = Math.sin(t * 15.5);
+    const fRun = Math.sin(t * 17.5 + 0.9);
     return {
       santa: {
-        bodyPosY: 0,
-        bodyRotX: 0,
+        bodyPosY: Math.abs(sRun) * 0.12,
+        bodyRotX: -0.22,
         bodyRotY: 0,
-        bodyRotZ: 0,
-        headRotX: 0.32 * tackleP,
+        bodyRotZ: sRun * 0.05,
+        headRotX: 0.14,
         headRotY: 0,
         headRotZ: 0,
-        leftArmX: 1.75,
+        leftArmX: 0.65 + sRun * 0.78,
         leftArmY: 0,
-        leftArmZ: -0.18,
-        rightArmX: 1.75,
+        leftArmZ: -0.14,
+        rightArmX: 0.65 - sRun * 0.78,
         rightArmY: 0,
-        rightArmZ: 0.18,
-        leftLegX: -0.55 * tackleP,
-        rightLegX: -0.32 * tackleP,
+        rightArmZ: 0.14,
+        leftLegX: -sRun * 0.85,
+        rightLegX: sRun * 0.85,
       },
       fox: {
-        bodyPosY: 0,
-        bodyRotX: 0.16 * tackleP,
+        bodyPosY: Math.abs(fRun) * 0.14,
+        bodyRotX: -0.24,
         bodyRotY: 0,
-        bodyRotZ: 0,
-        headRotX: -0.1 * tackleP,
-        headRotY: 0,
+        bodyRotZ: -fRun * 0.06,
+        headRotX: 0.12,
+        headRotY: Math.sin(t * 5.2) * 0.35, // Glancing back in panic while running!
         headRotZ: 0,
-        leftArmX: 1.85,
+        leftArmX: 0.75 + fRun * 0.72,
         leftArmY: 0,
-        leftArmZ: -0.42,
-        rightArmX: 1.85,
+        leftArmZ: -0.18,
+        rightArmX: 0.75 - fRun * 0.72,
         rightArmY: 0,
-        rightArmZ: 0.42,
-        leftLegX: 0.18 * tackleP,
-        rightLegX: -0.18 * tackleP,
+        rightArmZ: 0.18,
+        leftLegX: -fRun * 0.92,
+        rightLegX: fRun * 0.92,
       },
     };
   }
 
-  // Tumbling scuffle down the snowy chute — both characters flail forward & overhead naturally!
-  const flail = Math.sin(t * 20);
+  if (t < 2.65) {
+    // Santa launches mid-stride into a diving forward leap onto the running Fox!
+    const jumpP = smoothstep(t, 1.65, 2.55);
+    const fRun = Math.sin(t * 19.0);
+    return {
+      santa: {
+        bodyPosY: 0,
+        bodyRotX: -0.35 * jumpP,
+        bodyRotY: 0,
+        bodyRotZ: 0,
+        headRotX: 0.32 * jumpP,
+        headRotY: 0,
+        headRotZ: 0,
+        leftArmX: 1.82,
+        leftArmY: 0,
+        leftArmZ: -0.18,
+        rightArmX: 1.82,
+        rightArmY: 0,
+        rightArmZ: 0.18,
+        leftLegX: -0.62 * jumpP,
+        rightLegX: -0.38 * jumpP,
+      },
+      fox: {
+        bodyPosY: Math.abs(fRun) * 0.12 * (1 - jumpP * 0.5),
+        bodyRotX: -0.14 + 0.24 * jumpP,
+        bodyRotY: 0,
+        bodyRotZ: 0,
+        headRotX: 0.06,
+        headRotY: 0.45 * jumpP,
+        headRotZ: 0,
+        leftArmX: 1.25 + 0.65 * jumpP,
+        leftArmY: 0,
+        leftArmZ: -0.38,
+        rightArmX: 1.25 + 0.65 * jumpP,
+        rightArmY: 0,
+        rightArmZ: 0.38,
+        leftLegX: -fRun * 0.65 * (1 - jumpP * 0.5),
+        rightLegX: fRun * 0.65 * (1 - jumpP * 0.5),
+      },
+    };
+  }
+
+  // Inside the giant snowball (models are hidden right at BOOM impact — clean neutral tucked pose!)
   return {
     santa: {
       bodyPosY: 0,
-      bodyRotX: 0,
+      bodyRotX: -0.15,
       bodyRotY: 0,
       bodyRotZ: 0,
       headRotX: 0,
       headRotY: 0,
       headRotZ: 0,
-      leftArmX: 1.85 + flail * 0.35,
+      leftArmX: 1.45,
       leftArmY: 0,
-      leftArmZ: -0.36,
-      rightArmX: 1.85 - flail * 0.35,
+      leftArmZ: -0.25,
+      rightArmX: 1.45,
       rightArmY: 0,
-      rightArmZ: 0.36,
-      leftLegX: flail * 0.65,
-      rightLegX: -flail * 0.65,
+      rightArmZ: 0.25,
+      leftLegX: 0.25,
+      rightLegX: -0.25,
     },
     fox: {
       bodyPosY: 0,
-      bodyRotX: 0,
+      bodyRotX: -0.15,
       bodyRotY: 0,
       bodyRotZ: 0,
       headRotX: 0,
       headRotY: 0,
       headRotZ: 0,
-      leftArmX: 1.9 - flail * 0.35,
+      leftArmX: 1.45,
       leftArmY: 0,
-      leftArmZ: -0.38,
-      rightArmX: 1.9 + flail * 0.35,
+      leftArmZ: -0.25,
+      rightArmX: 1.45,
       rightArmY: 0,
-      rightArmZ: 0.38,
-      leftLegX: -flail * 0.65,
-      rightLegX: flail * 0.65,
+      rightArmZ: 0.25,
+      leftLegX: -0.25,
+      rightLegX: 0.25,
     },
   };
 }
 
 /**
- * Computes anatomically verified joint poses for the 3-Act Victory Finale Cutscene:
- * - Act 0 (0..4.0s): Snowball melts -> Santa & Fox square off in forward combat guard.
- * - Act 1 (4.0..9.8s): Matrix Bullet-Time! Fox flying forward kick vs Santa true BACKWARD limbo dodge (`+leanBack`)!
- * - Act 2 (9.8..17.5s): Retro Japanese comedy kung-fu — Crane/Tiger stances, rapid forward chop flurry, mid-air clash!
+ * Computes anatomically verified joint poses for the 4-Act Tennis-Court Victory Finale Cutscene:
+ * - Act 0 (`0..2.2s`): Giant snowball slams into the Tennis Court Net and rebounds to a stop.
+ * - Act 1 (`2.2..7.2s`): Snowball breaks apart -> collected skiers/animals scatter -> Moose bolts into forest with gift sack -> Santa & Fox square off!
+ * - Act 2 (`7.2..12.8s`): Matrix Bullet-Time! Fox flying forward kick vs Santa true BACKWARD limbo dodge (`+leanBack`)!
+ * - Act 3 (`12.8..19.8s`): Retro Japanese comedy kung-fu — Crane/Tiger stances, rapid forward chop flurry, mid-air clash!
  */
 export function computeFinaleCutscenePoses(
   t: number,
   totalTime: number,
 ): DualCharacterCutscenePoses {
-  if (t < 4.0) {
-    // ACT 0: Snowball melts -> both emerge into crisp forward combat guard!
-    const p = clamp(t / 4.0, 0, 1);
-    const emergeP = smoothstep(p, 0.48, 0.95);
+  if (t < 7.2) {
+    // ACT 0-1: Snowball slams tennis net, crumbles, crowd scatters, moose bolts with sack -> Santa & Fox square off!
+    const emergeP = smoothstep(t, 3.0, 5.2);
+    const guardP = smoothstep(t, 5.2, 6.15);
+    const reactYaw = smoothstep(t, 4.2, 5.0) * (1 - smoothstep(t, 5.4, 6.1)) * 0.45;
     return {
       santa: {
-        bodyPosY: Math.abs(Math.sin(p * Math.PI * 4)) * 0.12 * emergeP,
-        bodyRotX: -0.1 * emergeP,
+        bodyPosY: Math.abs(Math.sin(t * 7.5)) * 0.1 * emergeP * (1 - guardP * 0.4),
+        bodyRotX: -0.12 * guardP,
         bodyRotY: 0,
         bodyRotZ: 0,
-        headRotX: 0.05 * emergeP,
-        headRotY: 0,
+        headRotX: 0.06 * emergeP,
+        headRotY: reactYaw,
         headRotZ: 0,
-        leftArmX: 1.25 * emergeP,
+        leftArmX: 0.55 * emergeP + 0.75 * guardP,
         leftArmY: 0,
         leftArmZ: -0.26,
-        rightArmX: 1.55 * emergeP,
+        rightArmX: 0.65 * emergeP + 0.9 * guardP,
         rightArmY: 0,
         rightArmZ: 0.18,
-        leftLegX: 0.25 * emergeP,
-        rightLegX: -0.25 * emergeP,
+        leftLegX: 0.25 * guardP,
+        rightLegX: -0.25 * guardP,
       },
       fox: {
-        bodyPosY: Math.abs(Math.sin(p * Math.PI * 4 + 0.6)) * 0.1 * emergeP,
-        bodyRotX: -0.14 * emergeP,
+        bodyPosY: Math.abs(Math.sin(t * 8.2 + 0.6)) * 0.1 * emergeP * (1 - guardP * 0.4),
+        bodyRotX: -0.14 * guardP,
         bodyRotY: 0,
         bodyRotZ: 0,
         headRotX: 0.08 * emergeP,
-        headRotY: 0,
+        headRotY: -reactYaw,
         headRotZ: 0,
-        leftArmX: 1.55 * emergeP,
+        leftArmX: 0.65 * emergeP + 0.9 * guardP,
         leftArmY: 0,
         leftArmZ: -0.18,
-        rightArmX: 1.25 * emergeP,
+        rightArmX: 0.55 * emergeP + 0.75 * guardP,
         rightArmY: 0,
         rightArmZ: 0.26,
-        leftLegX: 0.28 * emergeP,
-        rightLegX: -0.28 * emergeP,
+        leftLegX: 0.28 * guardP,
+        rightLegX: -0.28 * guardP,
       },
     };
   }
 
-  if (t < 9.8) {
-    // ACT 1: MATRIX BULLET-TIME 360° ORBIT!
-    const p = clamp((t - 4.0) / 5.8, 0, 1);
+  if (t < 12.8) {
+    // ACT 2: MATRIX BULLET-TIME 360° ORBIT!
+    const p = clamp((t - 7.2) / 5.6, 0, 1);
     const leanBack = smoothstep(p, 0.05, 0.35) * 1.15;
     const armSwirl = Math.sin(p * 10) * 0.38;
 
@@ -300,8 +344,8 @@ export function computeFinaleCutscenePoses(
     };
   }
 
-  // ACT 2: RETRO JAPANESE COMEDY MARTIAL-ARTS DUEL!
-  const p = clamp((t - 9.8) / 7.7, 0, 1);
+  // ACT 3: RETRO JAPANESE COMEDY MARTIAL-ARTS DUEL!
+  const p = clamp((t - 12.8) / 7.0, 0, 1);
 
   if (p < 0.28) {
     // Comedic Crane Master (Santa) vs Crouching Tiger Claw (Fox) stance!

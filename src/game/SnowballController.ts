@@ -17,27 +17,32 @@ import {
   type FightQteState,
 } from './fightQteRules';
 import {
+  createComicBoomBurstMesh,
   createFinaleEffectsRig,
+  createFinishTennisNet,
   createSnowballHazardMesh,
   createSnowballHeroRig,
   createSnowballSectionGeometryGroup,
   createSnowballTrailPool,
+  populateFinaleScatterCrowd,
   syncAttachedSkiersOnRig,
+  type FinaleArenaRig,
   type SnowballHeroRig,
   type SnowballTrailEntry,
 } from './snowballAssets';
 import {
   SNOWBALL_BASE_RADIUS,
-  SNOWBALL_CEILING_HEIGHT,
-  SNOWBALL_LANE_WIDTH,
+  SNOWBALL_GOAL_DISTANCE,
   SNOWBALL_MAX_SPEED,
   SNOWBALL_SLOPE_PITCH,
   SNOWBALL_START_SPEED,
+  computeCeilingWaveY,
   computeSnowballCrossSectionPose,
   createInitialSnowballState,
   steerSnowball,
   stepSnowballSimulation,
 } from './snowballRules';
+import { applyComicStyleToHierarchy } from './shaders';
 import type { ProceduralTexturePack } from './textures';
 import type {
   AttachedSkier,
@@ -157,9 +162,12 @@ export class SnowballController {
   private cameraTrauma = 0;
   public upcomingHint: '' | 'left_wall' | 'right_wall' | 'ceiling' | 'cliff' = '';
 
-  // Dedicated finale cutscene rig (melt puddle + steam + Matrix bullet-time rings!)
-  public finaleRig: ReturnType<typeof createFinaleEffectsRig>;
+  // Dedicated finale Tennis Court arena + comic BOOM burst + finish net!
+  public finaleRig: FinaleArenaRig;
   public cutsceneSnowball: SnowballHeroRig;
+  public comicBoomBurst: THREE.Group;
+  private finishTennisNet: THREE.Group | null = null;
+  private finaleCrowdPrepared = false;
 
   // Smooth camera tracking state
   private readonly camLook = new THREE.Vector3(0, 2.2, -16);
@@ -191,21 +199,23 @@ export class SnowballController {
     this.buildForestFlanks();
 
     // Dedicated cutscene rigs (visible only during catch_snowball / finale_fight cutscenes)
-    this.finaleRig = createFinaleEffectsRig();
+    this.finaleRig = createFinaleEffectsRig(textures);
     this.finaleRig.root.visible = false;
     this.cutsceneSnowball = createSnowballHeroRig(textures);
     this.cutsceneSnowball.root.visible = false;
+    this.comicBoomBurst = createComicBoomBurstMesh();
+    this.worldGroup.add(this.comicBoomBurst);
   }
 
   private buildForestFlanks(): void {
-    // Recycling dense alpine pine forest framing both outer flanks of the mountain slope!
+    // Recycling dense alpine pine forest framing both outer flanks of the mountain slope (strictly clear of the chute!)
     const countPerSide = 22;
     const spacing = 11.5;
     for (let i = 0; i < countPerSide; i++) {
       for (const side of [-1, 1] as const) {
         const scale = 1.1 + ((i * 19 + (side > 0 ? 7 : 3)) % 7) * 0.14;
         const tree = createWinterTree(scale, i % 2 === 0);
-        const xOff = side * (10.4 + ((i * 13) % 5) * 1.45);
+        const xOff = side * (12.8 + ((i * 13) % 5) * 1.45);
         const zLocal = 14 - i * spacing;
         tree.position.set(xOff, 5.2, zLocal);
         tree.rotation.y = (i * 1.7 + side) % (Math.PI * 2);
@@ -213,6 +223,7 @@ export class SnowballController {
         this.forestTrees.push({ mesh: tree, side, xOff, zLocal });
       }
     }
+    applyComicStyleToHierarchy(this.forestFlanksGroup, 0.65);
   }
 
   public startNewDescent(seed: number, santa: SantaRig, fox: FoxRig): void {
@@ -226,8 +237,12 @@ export class SnowballController {
     this.crashBurstFired = false;
     this.cameraTrauma = 0;
     this.upcomingHint = '';
+    this.finaleCrowdPrepared = false;
+    this.comicBoomBurst.visible = false;
 
     this.worldGroup.visible = true;
+    this.finaleRig.root.visible = false;
+    this.cutsceneSnowball.root.visible = false;
     this.snowballRig.root.visible = true;
     this.snowballRig.spinGroup.rotation.set(0, 0, 0);
     this.snowballRig.spinGroup.scale.setScalar(this.sim.radius);
@@ -260,25 +275,58 @@ export class SnowballController {
       });
     }
 
+    // Mount visible Tennis Court Finish Net right at the mountain base (`goalDistance`)!
+    this.finishTennisNet = createFinishTennisNet();
+    this.finishTennisNet.visible = false;
+    this.dynamicGroup.add(this.finishTennisNet);
+
     this.snapCameraToCurrentPose();
     this.syncWorldMeshes(0.016, 0);
     this.recordRewindFrame();
   }
 
+  public prepareFinaleArena(): void {
+    populateFinaleScatterCrowd(this.finaleRig, this.sim.collectedHistory, this.textures);
+    this.finaleCrowdPrepared = true;
+    this.deformTennisNet(0);
+    this.finaleRig.impactStarburst.visible = false;
+    this.finaleRig.mooseWithSack.visible = false;
+    for (const c of this.finaleRig.snowChunks) c.visible = false;
+  }
+
+  private deformTennisNet(bulgeDepth: number): void {
+    const posAttr = this.finaleRig.tennisNetMesh.geometry.attributes.position as THREE.BufferAttribute;
+    const base = this.finaleRig.tennisNetBasePos;
+    const halfW = 8.2;
+    for (let i = 0; i < posAttr.count; i++) {
+      const bx = base[i * 3];
+      const by = base[i * 3 + 1];
+      const bz = base[i * 3 + 2];
+      const nx = Math.max(-1, Math.min(1, bx / halfW));
+      const horizEnv = Math.pow(Math.max(0, Math.cos(nx * Math.PI * 0.5)), 1.6);
+      const vertEnv = Math.max(0.25, 1 - Math.abs(by / 1.75) * 0.45);
+      posAttr.setXYZ(i, bx, by, bz - bulgeDepth * horizEnv * vertEnv);
+    }
+    posAttr.needsUpdate = true;
+    this.finaleRig.tennisNetMesh.geometry.computeVertexNormals();
+  }
+
   private snapCameraToCurrentPose(): void {
+    const cWave = computeCeilingWaveY(this.sim.distance, this.sim.sections);
     const pose = computeSnowballCrossSectionPose(
       this.sim.slotPos,
       this.sim.ceilingBlend,
       this.sim.radius,
+      cWave,
     );
     const onCeiling = this.sim.ceilingBlend;
     const targetX = pose.x * 0.48;
     const floorCamY = 5.95 + pose.y * 0.44;
-    const ceilCamY = 2.85;
+    const ceilCamY = 2.65 + cWave * 0.55;
     const targetY = floorCamY * (1 - onCeiling) + ceilCamY * onCeiling;
     const targetZ = 10.6;
     const lookFloorY = 1.65 + pose.y * 0.22;
-    const lookCeilY = 4.6;
+    const lookCeilY = 4.2 + cWave * 0.45;
     const lookY = lookFloorY * (1 - onCeiling) + lookCeilY * onCeiling;
     const pitchQ = new THREE.Quaternion().setFromAxisAngle(
       new THREE.Vector3(1, 0, 0),
@@ -286,6 +334,13 @@ export class SnowballController {
     );
     this.camPos.set(targetX, targetY, targetZ).applyQuaternion(pitchQ);
     this.camLook.set(pose.x * 0.34, lookY, -26.0).applyQuaternion(pitchQ);
+  }
+
+  public applyCameraImmediate(camera: THREE.PerspectiveCamera): void {
+    this.snapCameraToCurrentPose();
+    camera.up.set(0, 1, 0);
+    camera.position.copy(this.camPos);
+    camera.lookAt(this.camLook);
   }
 
   /**
@@ -351,6 +406,7 @@ export class SnowballController {
     this.worldGroup.visible = false;
     this.finaleRig.root.visible = false;
     this.cutsceneSnowball.root.visible = false;
+    this.comicBoomBurst.visible = false;
   }
 
   private clearDynamicMeshes(): void {
@@ -358,6 +414,11 @@ export class SnowballController {
       this.dynamicGroup.remove(ms.group);
     }
     this.mountedSections = [];
+
+    if (this.finishTennisNet) {
+      this.dynamicGroup.remove(this.finishTennisNet);
+      this.finishTennisNet = null;
+    }
 
     for (const mh of this.mountedHazards.values()) {
       this.dynamicGroup.remove(mh.mesh);
@@ -749,11 +810,13 @@ export class SnowballController {
       ft.mesh.position.set(ft.xOff, 5.1, ft.zLocal);
     }
 
-    // 3. Position the Giant Snowball on the curved cross-section & apply smooth forward rolling spin!
+    // 3. Position the Giant Snowball on the curved cross-section & rolling non-flat ceiling!
+    const cWave = computeCeilingWaveY(dist, this.sim.sections);
     const pose = computeSnowballCrossSectionPose(
       this.sim.slotPos,
       this.sim.ceilingBlend,
       this.sim.radius,
+      cWave,
     );
     this.snowballRig.root.position.set(pose.x, pose.y + this.sim.fallOffsetY, 0);
     this.snowballRig.spinGroup.scale.setScalar(this.sim.radius);
@@ -767,6 +830,15 @@ export class SnowballController {
     this.snowballRig.shadow.visible =
       this.sim.surface === 'floor' && !this.sim.fallingOffCliff && !this.sim.crashed;
     this.snowballRig.shadow.position.y = -this.sim.radius + 0.04;
+
+    // 3b. Position visible Tennis Court Finish Net right at `goalDistance`!
+    if (this.finishTennisNet) {
+      const zFinish = dist - SNOWBALL_GOAL_DISTANCE;
+      this.finishTennisNet.visible = zFinish > -240 && zFinish < 28;
+      if (this.finishTennisNet.visible) {
+        this.finishTennisNet.position.set(0, 0, zFinish);
+      }
+    }
 
     // 4. Render pressed snow groove trail pool directly behind the snowball!
     for (let i = 0; i < this.trailPool.entries.length; i++) {
@@ -784,7 +856,8 @@ export class SnowballController {
         continue;
       }
       const cBlend = mark.surface === 'ceiling' ? 1 : 0;
-      const mPose = computeSnowballCrossSectionPose(mark.slotPos, cBlend, 0.04);
+      const mWave = mark.surface === 'ceiling' ? computeCeilingWaveY(mark.dist, this.sim.sections) : 0;
+      const mPose = computeSnowballCrossSectionPose(mark.slotPos, cBlend, 0.04, mWave);
       entry.group.visible = true;
       entry.active = true;
       entry.group.position.set(mPose.x, mPose.y, zRel);
@@ -808,8 +881,9 @@ export class SnowballController {
         }
         mounted.mesh.visible = true;
         if (h.surface === 'ceiling') {
-          const cPose = computeSnowballCrossSectionPose(h.liveSlot, 1, 0);
-          mounted.mesh.position.set(cPose.x, SNOWBALL_CEILING_HEIGHT + 0.15, zRel);
+          const hWave = computeCeilingWaveY(h.dist, this.sim.sections);
+          const cPose = computeSnowballCrossSectionPose(h.liveSlot, 1, 0, hWave);
+          mounted.mesh.position.set(cPose.x, cPose.y + 0.12, zRel);
           mounted.mesh.quaternion.identity();
         } else {
           const fPose = computeSnowballCrossSectionPose(h.liveSlot, 0, 0);
@@ -853,10 +927,12 @@ export class SnowballController {
     baseFov: number,
     isRewinding: boolean,
   ): void {
+    const cWave = computeCeilingWaveY(this.sim.distance, this.sim.sections);
     const pose = computeSnowballCrossSectionPose(
       this.sim.slotPos,
       this.sim.ceilingBlend,
       this.sim.radius,
+      cWave,
     );
     const speedRatio = Math.max(
       0,
@@ -869,12 +945,12 @@ export class SnowballController {
     // On narrow portrait mobile viewports, track lateral X more closely and step back slightly so wall climbing never clips off-screen!
     const targetX = pose.x * (isPortrait ? 0.8 : 0.48);
     const floorCamY = (isPortrait ? 6.45 : 5.95) + pose.y * 0.44;
-    const ceilCamY = 2.85;
+    const ceilCamY = 2.65 + cWave * 0.55;
     const targetY = floorCamY * (1 - onCeiling) + ceilCamY * onCeiling;
     const targetZ = (isPortrait ? 12.6 : 10.6) + speedRatio * 1.4;
 
     const lookFloorY = 1.65 + pose.y * 0.22;
-    const lookCeilY = 4.6;
+    const lookCeilY = 4.2 + cWave * 0.45;
     const lookY = lookFloorY * (1 - onCeiling) + lookCeilY * onCeiling;
     const lookZ = -26.0;
 
@@ -922,13 +998,13 @@ export class SnowballController {
     return this.sim.rewindEnergy >= REWIND_MIN_ACTIVATION;
   }
 
-  // ==================== CUTSCENE 2: CATCH FOX -> TUMBLE DOWN MOUNTAIN -> GIANT SNOWBALL ====================
+  // ==================== CUTSCENE 2: SPRINT CHASE -> MID-STRIDE LEAP -> COMIC BOOM -> INSTANT GIANT SNOWBALL ====================
 
   /**
-   * 3-Act Post-Stage-1 Cutscene (~10.5s):
-   * - Act 0 (0..3.4s): Santa dives & tackles Fox on the snowy ridge crest!
-   * - Act 1 (3.4..7.2s): Locked in a comedic scuffle, both tumble head-over-heels down the mountain slope!
-   * - Act 2 (7.2..10.5s): Snow packs rapidly around them into a GIANT SNOWBALL -> speeds downhill into Stage 2!
+   * 3-Act Post-Stage-1 Cutscene (7.2s):
+   * - Act 0 (0..1.65s): Fox & Santa sprint hard one after the other down the completely tree-free snow ridge!
+   * - Act 1 (1.65..2.65s): Mid-stride Santa leaps forward onto the running Fox -> MASSIVE COMIC BOOM!
+   * - Act 2 (2.65..7.2s): Immediately out of the BOOM cloud rolls the FULL-SIZE Giant Snowball (ZERO visible spinning characters, ZERO tree clipping!) straight into Stage 2!
    */
   public stepCatchSnowballCutscene(
     t: number,
@@ -943,197 +1019,239 @@ export class SnowballController {
     shotIndex: number;
     fadeOpacity: number;
   } {
-    const TOTAL = 10.5;
+    const TOTAL = 7.2;
     if (t >= TOTAL) {
+      this.comicBoomBurst.visible = false;
       return { done: true, caption: '', shotIndex: 2, fadeOpacity: 0 };
     }
 
     let fade = 0;
-    if (t > TOTAL - 0.45) fade = (t - (TOTAL - 0.45)) / 0.45;
+    if (t > TOTAL - 0.42) fade = (t - (TOTAL - 0.42)) / 0.42;
 
     this.worldGroup.visible = true;
     this.snowballRig.root.visible = false;
     this.finaleRig.root.visible = false;
     santa.angryFaceGroup.visible = true;
-    fox.giftSack.visible = t < 2.2;
+    fox.giftSack.visible = t < 2.6;
+
+    // Guarantee ZERO course trees or rocks ever appear on the cutscene snowball's path!
+    for (const mh of this.mountedHazards.values()) {
+      mh.mesh.visible = false;
+    }
 
     const pitchQ = new THREE.Quaternion().setFromAxisAngle(
       new THREE.Vector3(1, 0, 0),
       SNOWBALL_SLOPE_PITCH,
     );
 
-    if (t < 3.4) {
-      // ACT 0: Santa dives and tackles Fox right on the upper snow ridge (well inside the seamless snowy chute!)
-      const p = THREE.MathUtils.clamp(t / 3.4, 0, 1);
+    const catchPoses = computeCatchCutscenePoses(t);
+
+    if (t < 1.65) {
+      // ACT 0: High-speed running chase — Fox sprinting ahead with gift sack, Santa closing in right behind!
+      const p = THREE.MathUtils.clamp(t / 1.65, 0, 1);
       this.cutsceneSnowball.root.visible = false;
+      this.comicBoomBurst.visible = false;
       santa.root.visible = true;
       fox.root.visible = true;
 
       if (!playedCues.has(101)) {
         playedCues.add(101);
         this.audio.playVictory();
-        this.callbacks.triggerComicCallout('ПОПАЛСЯ, ЛИС!!', 'gold', 50, 22, -4, 1.8, true);
-      }
-      if (t > 1.75 && !playedCues.has(102)) {
-        playedCues.add(102);
-        this.audio.playSkierStick();
-        this.callbacks.triggerComicCallout('КУБАРЕМ!!', 'red', 62, 26, 6, 1.5, true);
+        this.callbacks.triggerComicCallout('СТОЯТЬ, ЛИС!!', 'gold', 50, 22, -4, 1.4, true);
       }
 
-      const tackleP = THREE.MathUtils.smoothstep(p, 0.08, 0.55);
-      const santaZ = THREE.MathUtils.lerp(-17.0, -22.2, tackleP);
-      const foxZ = THREE.MathUtils.lerp(-22.8, -23.0, tackleP);
-      const diveArc = Math.sin(tackleP * Math.PI) * 1.45;
+      const foxZ = THREE.MathUtils.lerp(-18.0, -34.0, p);
+      const santaZ = THREE.MathUtils.lerp(-11.5, -30.2, p);
 
-      const catchPoses = computeCatchCutscenePoses(t);
       this.applyRigPose(santa, catchPoses.santa);
       this.applyRigPose(fox, catchPoses.fox);
 
-      if (p < 0.55) {
-        _tmpVec.set(-0.75, 0.15 + diveArc, santaZ).applyQuaternion(pitchQ);
-        santa.root.position.copy(_tmpVec);
-        santa.root.rotation.set(-tackleP * 1.05, 0, 0);
+      _tmpVec.set(0.15, 0.08, foxZ).applyQuaternion(pitchQ);
+      fox.root.position.copy(_tmpVec);
+      fox.root.rotation.set(SNOWBALL_SLOPE_PITCH, 0, 0);
 
-        _tmpVec.set(0.65, 0.12, foxZ).applyQuaternion(pitchQ);
-        fox.root.position.copy(_tmpVec);
-        fox.root.rotation.set(0, Math.PI, 0);
-      } else {
-        // Locked in a spinning cartoon tussle tumbling down the steep snowy chute!
-        const spinP = (p - 0.55) / 0.45;
-        const slideZ = -23.0 - spinP * 16;
-        const angle = spinP * Math.PI * 5.5;
-        _tmpVec.set(Math.cos(angle) * 0.55, 1.15 + Math.abs(Math.sin(angle)) * 0.5, slideZ).applyQuaternion(pitchQ);
-        santa.root.position.copy(_tmpVec);
-        santa.root.rotation.set(-angle, angle * 0.3, 0.4);
+      _tmpVec.set(-0.15, 0.08, santaZ).applyQuaternion(pitchQ);
+      santa.root.position.copy(_tmpVec);
+      santa.root.rotation.set(SNOWBALL_SLOPE_PITCH, 0, 0);
 
-        _tmpVec.set(-Math.cos(angle) * 0.55, 1.15 + Math.abs(Math.cos(angle)) * 0.5, slideZ - 0.4).applyQuaternion(pitchQ);
-        fox.root.position.copy(_tmpVec);
-        fox.root.rotation.set(angle, -angle * 0.4, -0.4);
-      }
-
-      const focusZ = p < 0.55 ? THREE.MathUtils.lerp(-20.0, -22.6, tackleP) : -23.0 - ((p - 0.55) / 0.45) * 16;
-      _camGoalPos.set(6.2 - p * 1.4, 4.3, focusZ + 9.2).applyQuaternion(pitchQ);
-      _camGoalLook.set(0, 1.35, focusZ - 1.5).applyQuaternion(pitchQ);
+      const midZ = (foxZ + santaZ) * 0.5;
+      _camGoalPos.set(6.4 - p * 0.8, 3.6, midZ + 7.2).applyQuaternion(pitchQ);
+      _camGoalLook.set(0, 1.35, midZ - 1.5).applyQuaternion(pitchQ);
       camera.up.set(0, 1, 0);
+      camera.fov = 48;
+      camera.updateProjectionMatrix();
       camera.position.copy(_camGoalPos);
       camera.lookAt(_camGoalLook);
+
       return {
         done: false,
-        caption: 'Дед Мороз хватает хитрого лиса — и оба срываются кубарем со снежного гребня!',
+        caption: '',
         shotIndex: 0,
         fadeOpacity: fade,
       };
     }
 
-    if (t < 7.2) {
-      // ACT 1: Tumbling faster and faster down the mountain, packing into a growing snowball!
-      const p = THREE.MathUtils.clamp((t - 3.4) / 3.8, 0, 1);
-      const slideZ = -39 - p * 42;
-      const growScale = THREE.MathUtils.lerp(0.35, SNOWBALL_BASE_RADIUS * 1.05, p);
+    if (t < 2.65) {
+      // ACT 1: Mid-stride Santa LEAPS forward onto the running Fox -> Impact BOOM right at t = 2.55!
+      const p = THREE.MathUtils.clamp((t - 1.65) / 1.0, 0, 1);
+      const impact = p >= 0.9;
+      this.cutsceneSnowball.root.visible = impact;
+      santa.root.visible = !impact;
+      fox.root.visible = !impact;
 
-      this.cutsceneSnowball.root.visible = true;
-      this.cutsceneSnowball.spinGroup.scale.setScalar(growScale);
-      this.cutsceneSnowball.spinGroup.rotation.set(-p * Math.PI * 10, 0, Math.sin(p * 12) * 0.12);
-      _tmpVec.set(Math.sin(p * 6) * 0.8, growScale, slideZ).applyQuaternion(pitchQ);
-      this.cutsceneSnowball.root.position.copy(_tmpVec);
+      const foxZ = THREE.MathUtils.lerp(-34.0, -44.0, p);
+      const santaZ = THREE.MathUtils.lerp(-30.2, -43.9, Math.pow(p, 0.88));
+      const jumpArc = Math.sin(p * Math.PI) * 2.45;
 
-      // Keep Santa & Fox briefly visible flailing around the core until the snow engulfs them!
-      const engulfed = p > 0.62;
-      santa.root.visible = !engulfed;
-      fox.root.visible = !engulfed;
-      if (!engulfed) {
-        const ang = p * Math.PI * 12;
-        santa.root.position.set(
-          _tmpVec.x + Math.cos(ang) * (growScale + 0.35),
-          _tmpVec.y + Math.sin(ang) * (growScale + 0.35),
-          _tmpVec.z,
-        );
-        santa.root.rotation.set(-ang, 0.4, ang * 0.5);
-        fox.root.position.set(
-          _tmpVec.x - Math.cos(ang) * (growScale + 0.35),
-          _tmpVec.y - Math.sin(ang) * (growScale + 0.35),
-          _tmpVec.z - 0.3,
-        );
-        fox.root.rotation.set(ang, -0.5, -ang * 0.5);
+      this.applyRigPose(santa, catchPoses.santa);
+      this.applyRigPose(fox, catchPoses.fox);
+
+      _tmpVec.set(0.12, 0.08, foxZ).applyQuaternion(pitchQ);
+      fox.root.position.copy(_tmpVec);
+      fox.root.rotation.set(SNOWBALL_SLOPE_PITCH, p * 0.45, 0);
+
+      _tmpVec.set(-0.08, 0.12 + jumpArc, santaZ).applyQuaternion(pitchQ);
+      santa.root.position.copy(_tmpVec);
+      santa.root.rotation.set(SNOWBALL_SLOPE_PITCH - p * 0.85, 0, 0);
+
+      // Comic BOOM starburst detonates right upon collision!
+      const boomP = THREE.MathUtils.clamp((t - 2.48) / 0.25, 0, 1);
+      this.comicBoomBurst.visible = boomP > 0;
+      if (boomP > 0) {
+        _tmpVec.set(0, 1.65, foxZ).applyQuaternion(pitchQ);
+        this.comicBoomBurst.position.copy(_tmpVec);
+        this.comicBoomBurst.scale.setScalar(0.55 + boomP * 1.95);
+        this.comicBoomBurst.rotation.set(totalTime * 4, totalTime * 5, 0);
       }
 
-      if (p > 0.45 && !playedCues.has(103)) {
-        playedCues.add(103);
-        this.callbacks.triggerComicCallout('СНЕЖНЫЙ КОМ!!', 'cyan', 50, 22, -5, 1.8, true);
-      }
-
-      if (Math.floor(totalTime * 20) % 2 === 0) {
+      if (t >= 2.48 && !playedCues.has(102)) {
+        playedCues.add(102);
+        this.audio.playSnowballCrash();
+        this.callbacks.triggerComicCallout('БУМ!!', 'red', 50, 24, -7, 1.35, true);
+        _tmpVec.set(0, 1.4, foxZ).applyQuaternion(pitchQ);
         this.callbacks.emitParticles(
-          4,
+          34,
           _tmpVec.x,
           _tmpVec.y,
           _tmpVec.z,
-          1.2,
-          1.0,
-          1.2,
-          2.0,
-          6.5,
-          0.35,
-          0.85,
-          0.35,
-          0.65,
-          8,
-          0.95,
+          1.8,
+          1.5,
+          1.8,
+          5.0,
+          14.5,
+          0.55,
+          1.35,
+          0.55,
+          1.1,
+          14,
           0.98,
-          1.0,
+          0.96,
+          0.82,
         );
       }
 
+      if (impact) {
+        const instantRadius = SNOWBALL_BASE_RADIUS * 1.14;
+        this.cutsceneSnowball.spinGroup.scale.setScalar(instantRadius);
+        _tmpVec.set(0, instantRadius, foxZ).applyQuaternion(pitchQ);
+        this.cutsceneSnowball.root.position.copy(_tmpVec);
+      }
+
+      const shake = boomP > 0 ? Math.sin(totalTime * 68) * 0.35 : 0;
+      _camGoalPos.set(5.4 - p * 1.1 + shake, 3.6 + shake * 0.6, foxZ + 8.6).applyQuaternion(pitchQ);
+      _camGoalLook.set(0, 1.45, foxZ - 1.2).applyQuaternion(pitchQ);
       camera.up.set(0, 1, 0);
-      camera.position.set(_tmpVec.x + 6.5 - p * 4.5, _tmpVec.y + 3.4, _tmpVec.z + 9.5);
-      camera.lookAt(_tmpVec.x, _tmpVec.y + 0.4, _tmpVec.z - 5);
+      camera.fov = THREE.MathUtils.lerp(48, 43, p);
+      camera.updateProjectionMatrix();
+      camera.position.copy(_camGoalPos);
+      camera.lookAt(_camGoalLook);
+
       return {
         done: false,
-        caption: 'С каждым кувырком налипает всё больше снега — они превращаются в гигантский снежный ком!',
+        caption: '',
         shotIndex: 1,
         fadeOpacity: fade,
       };
     }
 
-    // ACT 2: Full-size Giant Snowball accelerating into Stage 2 chase camera!
-    const p = THREE.MathUtils.clamp((t - 7.2) / 3.3, 0, 1);
-    const slideZ = -81 - p * 38;
+    // ACT 2 (2.65..7.2s): Instant FULL-SIZE Giant Snowball bursts out of the comic BOOM cloud
+    // (ZERO visible spinning characters outside! ZERO trees on path!) and rockets downhill into Stage 2!
+    const p = THREE.MathUtils.clamp((t - 2.65) / (TOTAL - 2.65), 0, 1);
+    const slideZ = -44.0 - p * 82.0;
+    const instantRadius = SNOWBALL_BASE_RADIUS * THREE.MathUtils.lerp(1.16, 1.0, THREE.MathUtils.smoothstep(p, 0.55, 1.0));
+
     santa.root.visible = false;
     fox.root.visible = false;
     this.cutsceneSnowball.root.visible = true;
-    this.cutsceneSnowball.spinGroup.scale.setScalar(SNOWBALL_BASE_RADIUS);
-    this.cutsceneSnowball.spinGroup.rotation.set(-(p * Math.PI * 10 + 31), 0, 0);
-    _tmpVec.set(0, SNOWBALL_BASE_RADIUS, slideZ).applyQuaternion(pitchQ);
+    this.cutsceneSnowball.spinGroup.scale.setScalar(instantRadius);
+    this.cutsceneSnowball.spinGroup.rotation.set(-(p * Math.PI * 14), 0, 0);
+    _tmpVec.set(0, instantRadius, slideZ).applyQuaternion(pitchQ);
     this.cutsceneSnowball.root.position.copy(_tmpVec);
 
-    if (!playedCues.has(104)) {
-      playedCues.add(104);
-      this.callbacks.triggerComicCallout('ДЕРЖИСЬ! СПУСК!', 'gold', 50, 24, -3, 1.7, true);
+    // Keep comic BOOM burst popping & fading over the first 0.65s right behind the emerging snowball!
+    const boomFade = 1 - THREE.MathUtils.clamp((t - 2.65) / 0.65, 0, 1);
+    this.comicBoomBurst.visible = boomFade > 0.02;
+    if (this.comicBoomBurst.visible) {
+      const boomAnchor = new THREE.Vector3(0, 1.75, -44.0).applyQuaternion(pitchQ);
+      this.comicBoomBurst.position.copy(boomAnchor);
+      this.comicBoomBurst.scale.setScalar((2.4 + (1 - boomFade) * 0.9) * boomFade);
+      this.comicBoomBurst.rotation.set(totalTime * 5, totalTime * 6, 0);
     }
 
+    if (p > 0.22 && !playedCues.has(103)) {
+      playedCues.add(103);
+      this.callbacks.triggerComicCallout('СНЕЖНЫЙ КОМ!!', 'gold', 50, 22, -4, 1.5, true);
+    }
+
+    if (Math.floor(totalTime * 22) % 2 === 0) {
+      this.callbacks.emitParticles(
+        4,
+        _tmpVec.x,
+        _tmpVec.y - 0.5,
+        _tmpVec.z + 0.8,
+        1.1,
+        0.7,
+        1.1,
+        2.0,
+        6.5,
+        0.35,
+        0.8,
+        0.3,
+        0.65,
+        9,
+        0.95,
+        0.98,
+        1.0,
+      );
+    }
+
+    const camEase = THREE.MathUtils.smoothstep(p, 0.05, 0.85);
     camera.up.set(0, 1, 0);
+    camera.fov = THREE.MathUtils.lerp(44, 54, camEase);
+    camera.updateProjectionMatrix();
     camera.position.set(
-      THREE.MathUtils.lerp(2.2, 0, p),
-      _tmpVec.y + THREE.MathUtils.lerp(3.2, 5.1, p),
-      _tmpVec.z + THREE.MathUtils.lerp(8.5, 10.6, p),
+      THREE.MathUtils.lerp(4.2, 0, camEase),
+      _tmpVec.y + THREE.MathUtils.lerp(3.0, 5.2, camEase),
+      _tmpVec.z + THREE.MathUtils.lerp(8.2, 10.6, camEase),
     );
     camera.lookAt(_tmpVec.x, _tmpVec.y + 0.5, _tmpVec.z - 16);
 
     return {
       done: false,
-      caption: '2 ТУР: Удержи ком на склоне — объезжай деревья, утёсы и обрывы!',
+      caption: '',
       shotIndex: 2,
       fadeOpacity: fade,
     };
   }
 
-  // ==================== CUTSCENE 3: SNOWBALL MELTS + MATRIX & RETRO JAPANESE MARTIAL-ARTS FINALE! ====================
+  // ==================== CUTSCENE 3: TENNIS COURT NET CRASH -> CROWD SCATTER -> MOOSE + SACK -> MATRIX & KUNG-FU DUEL! ====================
 
   /**
-   * 3-Act Victory Finale Cutscene (~17.5s):
-   * - Act 0 (0..4.0s): Giant snowball halts at mountain base, melts into glistening blue puddle + steam; Santa & Fox crawl out!
-   * - Act 1 (4.0..9.8s): MATRIX BULLET-TIME! Fox launches a flying kick -> time freezes -> 360° orbit as Santa leans way back Matrix-style while green shockwave rings pulse!
-   * - Act 2 (9.8..17.5s): RETRO JAPANESE COMEDY MARTIAL-ARTS DUEL! Dramatic snap-zooms, exaggerated crane/tiger stances, hilarious slap-chop exchanges, synchronized mid-air clash freeze -> Credits ("Продолжение следует...")!
+   * 4-Act Mountain-Base Tennis Court Finale Cutscene (19.8s):
+   * - Act 0 (0..2.2s): Giant snowball rockets onto the outdoor Tennis Court, SLAMS into the taut Tennis Net, stretches it, rebounds & stops!
+   * - Act 1 (2.2..7.2s): Snowball crumbles apart -> ALL collected skiers/snowboarders/bears/moose run off in every direction -> Moose flees into the dense forest thicket with Santa's red Gift Sack hooked on its antlers -> Santa & Fox square off!
+   * - Act 2 (7.2..12.8s): Matrix Bullet-Time 360° Orbit Dodge on the Tennis Court!
+   * - Act 3 (12.8..19.8s): Retro Japanese Comedy Martial-Arts Duel -> seamless transition into Interactive QTE Boss Fight!
    */
   public stepFinaleFightCutscene(
     t: number,
@@ -1149,88 +1267,268 @@ export class SnowballController {
     fadeOpacity: number;
     finaleStyleMode: 'none' | 'matrix' | 'retro_jp';
   } {
-    const TOTAL = 17.5;
+    const TOTAL = 19.8;
     if (t >= TOTAL) {
       return {
         done: true,
         caption: '',
-        shotIndex: 2,
+        shotIndex: 3,
         fadeOpacity: 1,
         finaleStyleMode: 'none',
       };
     }
 
-    let fade = 0;
-    if (t > TOTAL - 0.7) fade = (t - (TOTAL - 0.7)) / 0.7;
+    if (!this.finaleCrowdPrepared) {
+      this.prepareFinaleArena();
+    }
 
-    this.worldGroup.visible = false;
-    this.finaleRig.root.visible = true;
-    this.finaleRig.root.position.set(0, 0, -4);
-    santa.angryFaceGroup.visible = t >= 3.2;
-    fox.giftSack.visible = false;
+    let fade = 0;
+    if (t > TOTAL - 0.65) fade = (t - (TOTAL - 0.65)) / 0.65;
 
     const arenaZ = -4.0;
+    this.worldGroup.visible = false;
+    this.finaleRig.root.visible = true;
+    this.finaleRig.root.position.set(0, 0, arenaZ);
+    santa.angryFaceGroup.visible = t >= 4.2;
+    fox.giftSack.visible = false;
+
     const finalePoses = computeFinaleCutscenePoses(t, totalTime);
 
-    if (t < 4.0) {
-      // ===== ACT 0 (0..4.0s): SNOWBALL MELTS AT MOUNTAIN BASE & HEROES CRAWL OUT! =====
-      const p = THREE.MathUtils.clamp(t / 4.0, 0, 1);
-      const meltP = THREE.MathUtils.smoothstep(p, 0.15, 0.78);
-      const ballScale = Math.max(0.01, (1 - meltP) * 1.75);
+    if (t < 2.2) {
+      // ===== ACT 0 (0..2.2s): GIANT SNOWBALL SLAMS INTO THE TENNIS COURT NET & STOPS! =====
+      const impactT = 1.02;
+      const ballRadius = 1.72;
+      let ballLocalZ = 0;
+      let netBulge = 0;
+      let ballRoll = 0;
 
-      this.cutsceneSnowball.root.visible = meltP < 0.96;
-      this.cutsceneSnowball.root.position.set(0, ballScale * 0.85, arenaZ);
-      this.cutsceneSnowball.spinGroup.scale.set(ballScale * 1.15, ballScale * (1 - meltP * 0.45), ballScale * 1.15);
-
-      // Puddle expands + rising steam clouds!
-      this.finaleRig.meltPuddle.scale.setScalar(0.05 + meltP * 1.45);
-      for (let i = 0; i < this.finaleRig.steamPuffs.length; i++) {
-        const puff = this.finaleRig.steamPuffs[i];
-        puff.visible = meltP > 0.1;
-        const ang = (i / this.finaleRig.steamPuffs.length) * Math.PI * 2 + totalTime * 0.7;
-        const cycle = (totalTime * 0.8 + i * 0.23) % 1;
-        puff.position.set(Math.cos(ang) * 1.4, 0.35 + cycle * 2.6, Math.sin(ang) * 1.4);
-        puff.scale.setScalar(0.5 + cycle * 1.1);
-        (puff.material as THREE.MeshBasicMaterial).opacity = (1 - cycle) * 0.42;
+      if (t < impactT) {
+        const u = t / impactT;
+        ballLocalZ = THREE.MathUtils.lerp(13.5, -0.55, u);
+        ballRoll = -u * Math.PI * 5.2;
+      } else {
+        // Elastic stretch into the tennis net, then damped rebound to a halt!
+        const post = t - impactT;
+        const stretch = Math.exp(-post * 3.8) * Math.sin(post * 9.5);
+        netBulge = Math.max(0, Math.exp(-post * 3.2) * Math.sin(Math.min(Math.PI, post * 5.2)) * 2.55);
+        ballLocalZ = -0.35 - Math.max(0, stretch) * 1.45 + (1 - Math.exp(-post * 4.5)) * 0.45;
+        ballRoll = -Math.PI * 5.2 - stretch * 0.65;
       }
+
+      this.deformTennisNet(netBulge);
+      this.cutsceneSnowball.root.visible = true;
+      this.cutsceneSnowball.root.position.set(0, ballRadius + 0.08, arenaZ + ballLocalZ);
+      this.cutsceneSnowball.spinGroup.scale.setScalar(ballRadius);
+      this.cutsceneSnowball.spinGroup.rotation.set(ballRoll, 0, 0);
+
+      // Show comic impact starburst right on net collision!
+      const starAge = t - impactT;
+      this.finaleRig.impactStarburst.visible = starAge >= 0 && starAge < 0.65;
+      if (this.finaleRig.impactStarburst.visible) {
+        const sP = starAge / 0.65;
+        this.finaleRig.impactStarburst.position.set(0, 1.8, -1.6);
+        this.finaleRig.impactStarburst.scale.setScalar((1.0 + Math.sin(sP * Math.PI) * 1.55) * (1 - sP * 0.55));
+        this.finaleRig.impactStarburst.rotation.set(totalTime * 4, totalTime * 5, 0);
+      }
+
+      if (t >= impactT && !playedCues.has(200)) {
+        playedCues.add(200);
+        this.audio.playSnowballCrash();
+        this.callbacks.triggerComicCallout('БДЫЩ!!', 'gold', 50, 22, -6, 1.35, true);
+        this.callbacks.emitParticles(
+          28,
+          0,
+          1.8,
+          arenaZ - 1.5,
+          2.2,
+          1.4,
+          1.2,
+          4.0,
+          11.0,
+          0.45,
+          1.1,
+          0.5,
+          1.0,
+          14,
+          0.96,
+          0.98,
+          1.0,
+        );
+      }
+
+      santa.root.visible = false;
+      fox.root.visible = false;
+      this.finaleRig.mooseWithSack.visible = false;
+      this.finaleRig.meltPuddle.scale.setScalar(0.01);
+      for (const c of this.finaleRig.snowChunks) c.visible = false;
+      for (const a of this.finaleRig.scatterActors) a.mesh.visible = false;
       for (const ring of this.finaleRig.matrixRings) ring.visible = false;
 
-      // Santa & Fox pop out of the melting snow and square off in forward combat guard!
-      const emergeP = THREE.MathUtils.smoothstep(p, 0.48, 0.95);
-      santa.root.visible = emergeP > 0.02;
-      fox.root.visible = emergeP > 0.02;
-
-      santa.root.position.set(THREE.MathUtils.lerp(-0.4, -2.35, emergeP), 0.04, arenaZ);
-      santa.root.rotation.set(0, -Math.PI * 0.5, 0);
-      this.applyRigPose(santa, finalePoses.santa);
-
-      fox.root.position.set(THREE.MathUtils.lerp(0.4, 2.35, emergeP), 0.04, arenaZ);
-      fox.root.rotation.set(0, Math.PI * 0.5, 0);
-      this.applyRigPose(fox, finalePoses.fox);
-
-      if (p > 0.55 && !playedCues.has(201)) {
-        playedCues.add(201);
-        this.callbacks.triggerComicCallout('КОМ РАСТАЯЛ!', 'cyan', 50, 22, -3, 1.5, true);
-      }
-
+      const shake = t >= impactT && t < impactT + 0.45 ? Math.sin(totalTime * 62) * 0.28 : 0;
       camera.up.set(0, 1, 0);
-      camera.fov = 48;
+      camera.fov = 50;
       camera.updateProjectionMatrix();
-      camera.position.set(0, 2.8 + (1 - emergeP) * 1.2, arenaZ + 8.6 - emergeP * 1.2);
-      camera.lookAt(0, 1.35, arenaZ);
+      camera.position.set(6.8 + shake, 4.1 + shake * 0.5, arenaZ + 11.4);
+      camera.lookAt(0, 1.7, arenaZ - 1.6);
 
       return {
         done: false,
-        caption: 'У подножия горы снежный ком тает… Дед Мороз и Лис выбираются и встают в боевую стойку!',
+        caption: '',
         shotIndex: 0,
         fadeOpacity: fade,
         finaleStyleMode: 'none',
       };
     }
 
-    if (t < 9.8) {
-      // ===== ACT 1 (4.0..9.8s): MATRIX BULLET-TIME 360° ORBIT DODGE! =====
-      const p = THREE.MathUtils.clamp((t - 4.0) / 5.8, 0, 1);
+    if (t < 7.2) {
+      // ===== ACT 1 (2.2..7.2s): SNOWBALL CRUMBLES -> ALL COLLECTED PEOPLE & ANIMALS SCATTER -> MOOSE FLEES WITH GIFT SACK INTO FOREST! =====
+      const actT = t - 2.2; // 0..5.0s
+      const breakP = THREE.MathUtils.clamp(actT / 0.85, 0, 1);
+
+      this.deformTennisNet(Math.max(0, (1 - breakP) * 0.35));
+      this.finaleRig.impactStarburst.visible = false;
+      for (const ring of this.finaleRig.matrixRings) ring.visible = false;
+
+      // Snowball shatters & collapses into snow mound + tumbling snow boulders!
+      this.cutsceneSnowball.root.visible = breakP < 0.92;
+      if (this.cutsceneSnowball.root.visible) {
+        const sc = Math.max(0.05, (1 - breakP) * 1.72);
+        this.cutsceneSnowball.root.position.set(0, sc * 0.8, arenaZ + 0.1);
+        this.cutsceneSnowball.spinGroup.scale.set(sc * 1.25, sc * 0.72, sc * 1.25);
+      }
+
+      this.finaleRig.meltPuddle.scale.setScalar(0.15 + Math.min(1, actT * 0.9) * 1.35);
+      for (let i = 0; i < this.finaleRig.snowChunks.length; i++) {
+        const ch = this.finaleRig.snowChunks[i];
+        ch.visible = true;
+        const ang = (i / this.finaleRig.snowChunks.length) * Math.PI * 2 + 0.35;
+        const flyT = Math.min(1.4, actT);
+        const rad = 0.6 + flyT * (2.6 + (i % 3) * 1.15);
+        const yArc = Math.max(0.28, 1.4 + flyT * 4.5 - 0.5 * 14.0 * flyT * flyT);
+        ch.position.set(Math.cos(ang) * rad, yArc, 0.1 + Math.sin(ang) * rad * 0.85);
+        ch.rotation.set(actT * 4 + i, actT * 3, i);
+      }
+
+      if (!playedCues.has(201)) {
+        playedCues.add(201);
+        this.audio.playSkierStick();
+        this.callbacks.triggerComicCallout('РАЗВАЛИЛСЯ!!', 'cyan', 50, 20, -4, 1.3, true);
+        this.callbacks.emitParticles(
+          32,
+          0,
+          1.4,
+          arenaZ,
+          2.0,
+          1.5,
+          2.0,
+          4.5,
+          12.0,
+          0.4,
+          1.0,
+          0.5,
+          1.1,
+          14,
+          0.95,
+          0.98,
+          1.0,
+        );
+      }
+
+      // ALL collected skiers, snowboarders, bears, and moose burst out and run in different directions!
+      for (let i = 0; i < this.finaleRig.scatterActors.length; i++) {
+        const a = this.finaleRig.scatterActors[i];
+        const runT = actT - a.startDelay;
+        if (runT <= 0) {
+          a.mesh.visible = false;
+          continue;
+        }
+        a.mesh.visible = true;
+        const distOut = 0.65 + runT * a.speed;
+        const px = a.dirX * distOut;
+        const pz = 0.15 + a.dirZ * distOut;
+        const hop = Math.abs(Math.sin(runT * 11.0 + a.bobPhase)) * 0.32;
+        a.mesh.position.set(px, 0.08 + hop, pz);
+        // Animals & skiers face +Z natively -> orient along `(dirX, dirZ)`!
+        a.mesh.rotation.set(0, Math.atan2(a.dirX, a.dirZ), Math.sin(runT * 12 + a.bobPhase) * 0.12);
+      }
+
+      // Hero Moose catches Santa's red Gift Sack hooked onto its antlers and bolts AROUND the right net post into the pine forest thicket!
+      const mooseT = actT - 0.35;
+      this.finaleRig.mooseWithSack.visible = mooseT > 0;
+      if (mooseT > 0) {
+        const mP = Math.min(1, mooseT / 3.9);
+        // Curve smoothly out around the right net post (x=8.2, z=-2.2) before plunging deep into the forest!
+        const mx =
+          mP < 0.45
+            ? THREE.MathUtils.lerp(1.4, 10.6, mP / 0.45)
+            : THREE.MathUtils.lerp(10.6, 13.8, (mP - 0.45) / 0.55);
+        const mz =
+          mP < 0.45
+            ? THREE.MathUtils.lerp(1.2, -1.6, mP / 0.45)
+            : THREE.MathUtils.lerp(-1.6, -21.0, Math.pow((mP - 0.45) / 0.55, 1.05));
+        const gallopY = Math.abs(Math.sin(mooseT * 12.5)) * 0.46;
+        this.finaleRig.mooseWithSack.position.set(mx, 0.08 + gallopY, mz);
+        const headingYaw = mP < 0.45 ? Math.atan2(9.2, -2.8) : Math.atan2(3.2, -19.4);
+        this.finaleRig.mooseWithSack.rotation.set(0, headingYaw, Math.sin(mooseT * 12.5) * 0.09);
+      }
+
+      if (actT > 1.35 && !playedCues.has(207)) {
+        playedCues.add(207);
+        this.callbacks.triggerComicCallout('ЛОСЬ УНЁС МЕШОК!!', 'red', 62, 20, 5, 1.7, true);
+      }
+
+      // Santa & Fox climb out of the crumbled snow, stare after the moose, then square off!
+      const emergeP = THREE.MathUtils.smoothstep(actT, 0.75, 2.5);
+      santa.root.visible = emergeP > 0.02;
+      fox.root.visible = emergeP > 0.02;
+      santa.root.position.set(THREE.MathUtils.lerp(-0.55, -2.25, emergeP), 0.08, arenaZ + 0.35);
+      santa.root.rotation.set(0, -Math.PI * 0.5, 0);
+      this.applyRigPose(santa, finalePoses.santa);
+
+      fox.root.position.set(THREE.MathUtils.lerp(0.55, 2.25, emergeP), 0.08, arenaZ + 0.35);
+      fox.root.rotation.set(0, Math.PI * 0.5, 0);
+      this.applyRigPose(fox, finalePoses.fox);
+
+      // Wide elevated sweeping camera showing ALL scattering people/animals + Moose with gift sack escaping around the net into the forest!
+      camera.up.set(0, 1, 0);
+      camera.fov = 54;
+      camera.updateProjectionMatrix();
+      if (actT < 2.8) {
+        const panP = THREE.MathUtils.smoothstep(actT, 0.35, 2.7);
+        camera.position.set(
+          THREE.MathUtils.lerp(4.4, -1.8, panP),
+          THREE.MathUtils.lerp(6.2, 5.4, panP),
+          arenaZ + THREE.MathUtils.lerp(13.6, 11.8, panP),
+        );
+        camera.lookAt(THREE.MathUtils.lerp(0.8, 4.4, panP), 1.6, arenaZ - panP * 5.2);
+      } else {
+        const backP = THREE.MathUtils.smoothstep(actT, 2.8, 4.8);
+        camera.position.set(
+          THREE.MathUtils.lerp(-2.6, 0, backP),
+          THREE.MathUtils.lerp(4.4, 2.6, backP),
+          arenaZ + THREE.MathUtils.lerp(10.8, 7.6, backP),
+        );
+        camera.lookAt(THREE.MathUtils.lerp(3.6, 0, backP), 1.45, arenaZ + THREE.MathUtils.lerp(-8.5, 0.3, backP));
+      }
+
+      return {
+        done: false,
+        caption: '',
+        shotIndex: 1,
+        fadeOpacity: fade,
+        finaleStyleMode: 'none',
+      };
+    }
+
+    // Hide scattered crowd & moose cleanly once they've disappeared into the forest for the Matrix & Kung-Fu duel!
+    this.deformTennisNet(0);
+    this.finaleRig.mooseWithSack.visible = false;
+    this.finaleRig.impactStarburst.visible = false;
+    for (const a of this.finaleRig.scatterActors) a.mesh.visible = false;
+
+    if (t < 12.8) {
+      // ===== ACT 2 (7.2..12.8s): MATRIX BULLET-TIME 360° ORBIT DODGE ON THE TENNIS COURT! =====
+      const p = THREE.MathUtils.clamp((t - 7.2) / 5.6, 0, 1);
       this.cutsceneSnowball.root.visible = false;
       for (const puff of this.finaleRig.steamPuffs) puff.visible = false;
       santa.root.visible = true;
@@ -1239,21 +1537,20 @@ export class SnowballController {
       if (!playedCues.has(202)) {
         playedCues.add(202);
         this.audio.playMatrixBulletTime();
-        this.callbacks.triggerComicCallout('BULLET-TIME!!', 'cyan', 50, 20, -4, 2.2, true);
+        this.callbacks.triggerComicCallout('BULLET-TIME!!', 'cyan', 50, 20, -4, 2.0, true);
       }
 
-      // Super slow-motion progression during bullet-time!
       const slowAction = THREE.MathUtils.smoothstep(p, 0.05, 0.92);
 
       // Fox frozen mid-air in a dramatic flying horizontal kung-fu kick aimed directly at Santa!
       const foxX = THREE.MathUtils.lerp(2.2, 0.45, slowAction);
       const foxY = 1.65 + Math.sin(slowAction * Math.PI) * 0.55;
-      fox.root.position.set(foxX, foxY, arenaZ);
+      fox.root.position.set(foxX, foxY, arenaZ + 0.35);
       fox.root.rotation.set(0, Math.PI * 0.5, 0);
       this.applyRigPose(fox, finalePoses.fox);
 
       // Santa performs the iconic TRUE BACKWARD MATRIX LIMBO DODGE!
-      santa.root.position.set(-1.35, 0.04, arenaZ);
+      santa.root.position.set(-1.35, 0.08, arenaZ + 0.35);
       santa.root.rotation.set(0, -Math.PI * 0.5, 0);
       this.applyRigPose(santa, finalePoses.santa);
 
@@ -1262,7 +1559,7 @@ export class SnowballController {
         const ring = this.finaleRig.matrixRings[i];
         ring.visible = true;
         const rCycle = (p * 1.6 + i * 0.25) % 1;
-        ring.position.set(foxX - 0.6, foxY - 0.1, 0);
+        ring.position.set(foxX - 0.6, foxY - 0.1, 0.35);
         ring.rotation.set(0, Math.PI * 0.5, 0);
         ring.scale.setScalar(0.35 + rCycle * 3.1);
         (ring.material as THREE.MeshBasicMaterial).opacity = (1 - rCycle) * 0.7;
@@ -1277,100 +1574,95 @@ export class SnowballController {
       camera.position.set(
         -0.3 + Math.sin(orbitAngle) * radius,
         2.15 + Math.sin(p * Math.PI) * 0.85,
-        arenaZ + Math.cos(orbitAngle) * radius,
+        arenaZ + 0.35 + Math.cos(orbitAngle) * radius,
       );
-      camera.lookAt(-0.35, 1.4, arenaZ);
+      camera.lookAt(-0.35, 1.4, arenaZ + 0.35);
 
       return {
         done: false,
-        caption: 'Лис бросается в летучий удар — время замирает! Дед уходит в стиле «Матрицы»!',
-        shotIndex: 1,
+        caption: '',
+        shotIndex: 2,
         fadeOpacity: fade,
         finaleStyleMode: 'matrix',
       };
     }
 
-    // ===== ACT 2 (9.8..17.5s): RETRO JAPANESE COMEDY MARTIAL-ARTS DUEL! =====
-    const p = THREE.MathUtils.clamp((t - 9.8) / 7.7, 0, 1);
+    // ===== ACT 3 (12.8..19.8s): RETRO JAPANESE COMEDY MARTIAL-ARTS DUEL ON THE TENNIS COURT! =====
+    const p = THREE.MathUtils.clamp((t - 12.8) / 7.0, 0, 1);
     for (const ring of this.finaleRig.matrixRings) ring.visible = false;
 
-    // Beat timings for classic comedic retro Japanese kung-fu snap-zooms & rapid slap-chops!
     if (p > 0.04 && !playedCues.has(203)) {
       playedCues.add(203);
       this.audio.playKungFuSlap();
-      this.callbacks.triggerComicCallout('КИЯ!! СТОЙКА ЖУРАВЛЯ!', 'gold', 30, 22, -8, 1.4, true);
+      this.callbacks.triggerComicCallout('КИЯ!!', 'gold', 30, 22, -8, 1.3, true);
     }
     if (p > 0.30 && !playedCues.has(204)) {
       playedCues.add(204);
       this.audio.playKungFuSlap();
-      this.callbacks.triggerComicCallout('ШЛЁП! ВЖУХ! ХА!', 'red', 70, 24, 7, 1.4, true);
-      this.callbacks.emitParticles(18, 0, 1.6, arenaZ, 1.2, 1.0, 1.0, 3, 9, 0.35, 0.8, 0.4, 0.8, 10, 1, 0.95, 0.6);
+      this.callbacks.triggerComicCallout('ШЛЁП! ХА!', 'red', 70, 24, 7, 1.3, true);
+      this.callbacks.emitParticles(18, 0, 1.6, arenaZ + 0.35, 1.2, 1.0, 1.0, 3, 9, 0.35, 0.8, 0.4, 0.8, 10, 1, 0.95, 0.6);
     }
     if (p > 0.56 && !playedCues.has(205)) {
       playedCues.add(205);
       this.audio.playKungFuSlap();
-      this.callbacks.triggerComicCallout('УДАР СНЕЖНОГО ДРАКОНА!!', 'purple', 50, 20, -6, 1.5, true);
-      this.callbacks.emitParticles(24, 0, 1.7, arenaZ, 1.4, 1.1, 1.2, 4, 11, 0.4, 0.9, 0.45, 0.85, 10, 0.7, 0.95, 1);
+      this.callbacks.triggerComicCallout('БАМ!!', 'purple', 50, 20, -6, 1.4, true);
+      this.callbacks.emitParticles(24, 0, 1.7, arenaZ + 0.35, 1.4, 1.1, 1.2, 4, 11, 0.4, 0.9, 0.45, 0.85, 10, 0.7, 0.95, 1);
     }
     if (p > 0.82 && !playedCues.has(206)) {
       playedCues.add(206);
       this.audio.playKungFuSlap();
       this.audio.playVictory();
-      this.callbacks.triggerComicCallout('ФИНАЛЬНЫЙ СТОП-КАДР!!', 'gold', 50, 22, 0, 1.6, true);
+      this.callbacks.triggerComicCallout('К БОЮ!!', 'gold', 50, 22, 0, 1.5, true);
     }
 
     this.applyRigPose(santa, finalePoses.santa);
     this.applyRigPose(fox, finalePoses.fox);
 
     if (p < 0.28) {
-      // Comedic dramatic crane/tiger stance snap-zoom!
-      santa.root.position.set(-1.9, 0.04, arenaZ);
+      santa.root.position.set(-1.9, 0.08, arenaZ + 0.35);
       santa.root.rotation.set(0, -Math.PI * 0.5, 0);
 
-      fox.root.position.set(1.9, 0.04, arenaZ);
+      fox.root.position.set(1.9, 0.08, arenaZ + 0.35);
       fox.root.rotation.set(0, Math.PI * 0.5, 0);
 
-      // Classic retro 1970s Japanese cinema snap-zoom pulse!
       const snapZoom = p < 0.14 ? THREE.MathUtils.lerp(56, 30, p / 0.14) : THREE.MathUtils.lerp(56, 32, (p - 0.14) / 0.14);
       const focusX = p < 0.14 ? -1.8 : 1.8;
       camera.fov = snapZoom;
       camera.updateProjectionMatrix();
-      camera.position.set(focusX * 0.4, 2.0, arenaZ + 6.4);
-      camera.lookAt(focusX, 1.55, arenaZ);
+      camera.position.set(focusX * 0.4, 2.0, arenaZ + 6.8);
+      camera.lookAt(focusX, 1.55, arenaZ + 0.35);
     } else if (p < 0.80) {
-      // Hilarious lightning-speed karate chop / slap flurry & spinning hops!
       const flurry = Math.sin(totalTime * 36);
       const hop = Math.abs(Math.sin(totalTime * 14)) * 0.55;
-      santa.root.position.set(-0.95 + Math.sin(totalTime * 11) * 0.35, 0.04 + hop, arenaZ);
+      santa.root.position.set(-0.95 + Math.sin(totalTime * 11) * 0.35, 0.08 + hop, arenaZ + 0.35);
       santa.root.rotation.set(0, -Math.PI * 0.5 + flurry * 0.18, 0);
 
-      fox.root.position.set(0.95 - Math.sin(totalTime * 11) * 0.35, 0.04 + (0.55 - hop), arenaZ);
+      fox.root.position.set(0.95 - Math.sin(totalTime * 11) * 0.35, 0.08 + (0.55 - hop), arenaZ + 0.35);
       fox.root.rotation.set(0, Math.PI * 0.5 - flurry * 0.18, 0);
 
       camera.fov = 44 + Math.sin(totalTime * 16) * 4.5;
       camera.updateProjectionMatrix();
-      camera.position.set(Math.sin(totalTime * 5) * 1.6, 2.25, arenaZ + 6.9);
-      camera.lookAt(0, 1.5, arenaZ);
+      camera.position.set(Math.sin(totalTime * 5) * 1.6, 2.25, arenaZ + 7.2);
+      camera.lookAt(0, 1.5, arenaZ + 0.35);
     } else {
-      // Dramatic synchronized mid-air clash FREEZE-FRAME before "Продолжение следует..."!
       const leapP = Math.min(1, (p - 0.80) / 0.10);
       const easeLeap = 1 - Math.pow(1 - leapP, 3);
-      santa.root.position.set(THREE.MathUtils.lerp(-2.2, -0.82, easeLeap), 0.2 + easeLeap * 0.95, arenaZ);
+      santa.root.position.set(THREE.MathUtils.lerp(-2.2, -0.82, easeLeap), 0.24 + easeLeap * 0.95, arenaZ + 0.35);
       santa.root.rotation.set(0, -Math.PI * 0.5, 0);
 
-      fox.root.position.set(THREE.MathUtils.lerp(2.2, 0.82, easeLeap), 0.2 + easeLeap * 0.95, arenaZ);
+      fox.root.position.set(THREE.MathUtils.lerp(2.2, 0.82, easeLeap), 0.24 + easeLeap * 0.95, arenaZ + 0.35);
       fox.root.rotation.set(0, Math.PI * 0.5, 0);
 
       camera.fov = THREE.MathUtils.lerp(48, 42, easeLeap);
       camera.updateProjectionMatrix();
-      camera.position.set(0, 2.35, arenaZ + 8.8);
-      camera.lookAt(0, 2.15, arenaZ);
+      camera.position.set(0, 2.35, arenaZ + 9.0);
+      camera.lookAt(0, 2.15, arenaZ + 0.35);
     }
 
     return {
       done: false,
-      caption: 'Классическая кунг-фу схватка в духе старого японского кино! Приготовься к бою!',
-      shotIndex: 2,
+      caption: '',
+      shotIndex: 3,
       fadeOpacity: fade,
       finaleStyleMode: 'retro_jp',
     };
@@ -1379,7 +1671,7 @@ export class SnowballController {
   // ==================== POST-FINALE INTERACTIVE QTE DUEL VISUALS ====================
 
   /**
-   * Renders Santa vs Fox in the interactive QTE duel arena with dynamic per-beat camera cuts,
+   * Renders Santa vs Fox in the interactive QTE duel arena on the Tennis Court with dynamic per-beat camera cuts,
    * anatomically verified combat poses, and Matrix shockwave rings during Bullet-Time rounds!
    */
   public stepFightQteVisuals(
@@ -1390,12 +1682,15 @@ export class SnowballController {
     fox: FoxRig,
     camera: THREE.PerspectiveCamera,
   ): void {
-    const arenaZ = -4.0;
+    const arenaZ = -3.65;
     this.worldGroup.visible = false;
     this.cutsceneSnowball.root.visible = false;
     this.finaleRig.root.visible = true;
-    this.finaleRig.root.position.set(0, 0, arenaZ);
-    this.finaleRig.meltPuddle.scale.setScalar(1.42);
+    this.finaleRig.root.position.set(0, 0, -4.0);
+    this.finaleRig.mooseWithSack.visible = false;
+    this.finaleRig.impactStarburst.visible = false;
+    for (const a of this.finaleRig.scatterActors) a.mesh.visible = false;
+    this.finaleRig.meltPuddle.scale.setScalar(1.32);
     for (const puff of this.finaleRig.steamPuffs) puff.visible = false;
 
     santa.root.visible = true;

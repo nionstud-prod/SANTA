@@ -7,6 +7,7 @@ import {
   computeSnowballCrossSectionPose,
   sampleSnowballWallPoint,
 } from './snowballRules';
+import { addComicInkOutlinesToCharacter, applyComicStyleToHierarchy } from './shaders';
 import type { ProceduralTexturePack } from './textures';
 import type {
   AttachedSkier,
@@ -151,6 +152,9 @@ export function createSnowballHeroRig(textures: ProceduralTexturePack): Snowball
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.025;
   root.add(shadow);
+
+  applyComicStyleToHierarchy(spinGroup, 0.72);
+  addComicInkOutlinesToCharacter(spinGroup, 1.045);
 
   return {
     root,
@@ -334,6 +338,7 @@ export function createAttachedSkierMesh(attached: AttachedSkier): THREE.Group {
   g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
   g.rotateY(attached.spinRoll);
 
+  applyComicStyleToHierarchy(g, 0.72);
   return g;
 }
 
@@ -638,66 +643,155 @@ export function createSnowballSectionGeometryGroup(
     // Sculpted dark alpine rock cliff shell backing behind the concave snow wall so it reads solidly in 3D!
     group.add(buildVariableLoft((f) => computeChuteSlice(f, 1.35), cliffRockMat, zSteps));
 
-    // Low rocky chasm floor ridge far below the abyss so the mountain sky stays wide open
-    const farCliff = new THREE.Mesh(
-      new THREE.BoxGeometry(10, 8, length),
-      cliffRockMat,
-    );
-    farCliff.position.set(-side * 19.5, -12.5, 0);
-    group.add(farCliff);
+    // Sweeping distant snowy valley & dense alpine pine forest massif far below the open wall canyon!
+    addDistantAbyssPineForest(group, length);
   } else if (kind === 'ceiling_arch') {
-    // Concave snowy/icy overhanging ceiling arch flush with wall tops at (±5.70, 8.40) and gently domed to 8.82 at center!
-    const archProfile: Array<[number, number]> = [];
-    // Left upper concave cheek connecting from theta = 0.68π up to π (±5.70, 8.40)
-    for (let i = 0; i <= 4; i++) {
-      const theta = Math.PI * (0.68 + (i / 4) * 0.32);
-      const wp = sampleSnowballWallPoint(-1, theta);
-      archProfile.push([wp.x, wp.y]);
-    }
-    // Main ceiling vault spanning [-5.70 .. +5.70]
-    const steps = 12;
-    for (let i = 1; i < steps; i++) {
-      const u = (i / steps) * 2 - 1;
-      const x = u * SNOWBALL_FLOOR_EDGE_X;
-      const y = SNOWBALL_CEILING_HEIGHT + (1 - u * u) * 0.42;
-      archProfile.push([x, y]);
-    }
-    // Right upper concave cheek connecting from π down to 0.68π
-    for (let i = 0; i <= 4; i++) {
-      const theta = Math.PI * (1.0 - (i / 4) * 0.32);
-      const wp = sampleSnowballWallPoint(1, theta);
-      archProfile.push([wp.x, wp.y]);
-    }
-    group.add(buildLoft(archProfile, iceCeilingMat));
+    // Non-flat undulating & vaulted ceiling arch (synchronized identically with `computeCeilingWaveY`!)
+    const waveAtF = (f: number): number => {
+      const into = f * length;
+      const rem = (1 - f) * length;
+      const rampLen = 34;
+      const eIn = Math.max(0, Math.min(1, into / rampLen));
+      const eOut = Math.max(0, Math.min(1, rem / rampLen));
+      const env = eIn * eIn * (3 - 2 * eIn) * (eOut * eOut * (3 - 2 * eOut));
+      const wave =
+        Math.sin(into * 0.068) * 1.45 +
+        Math.cos(into * 0.128 + 0.45) * 0.65;
+      return wave * env;
+    };
 
-    const roofCap = new THREE.Mesh(
-      new THREE.BoxGeometry(SNOWBALL_WALL_CENTER_X * 2.15, 2.2, length),
-      deepSnowMat,
-    );
-    roofCap.position.set(0, SNOWBALL_CEILING_HEIGHT + 1.85, 0);
-    group.add(roofCap);
+    const makeCeilingSlice = (f: number, yExtra = 0): Array<[number, number]> => {
+      const wY = waveAtF(f) + yExtra;
+      const archProfile: Array<[number, number]> = [];
+      // Left upper concave cheek connecting from theta = 0.68π up to π (-5.70, 8.40 + wY)
+      for (let i = 0; i <= 4; i++) {
+        const theta = Math.PI * (0.68 + (i / 4) * 0.32);
+        const wp = sampleSnowballWallPoint(-1, theta);
+        archProfile.push([wp.x, wp.y + wY]);
+      }
+      // Pronounced vaulted non-flat ceiling arch spanning [-5.70 .. +5.70] (domeLift = 1.15m!)
+      const steps = 14;
+      for (let i = 1; i < steps; i++) {
+        const u = (i / steps) * 2 - 1;
+        const x = u * SNOWBALL_FLOOR_EDGE_X;
+        const y = SNOWBALL_CEILING_HEIGHT + wY + (1 - u * u) * 1.15;
+        archProfile.push([x, y]);
+      }
+      // Right upper concave cheek connecting from π down to 0.68π
+      for (let i = 0; i <= 4; i++) {
+        const theta = Math.PI * (1.0 - (i / 4) * 0.32);
+        const wp = sampleSnowballWallPoint(1, theta);
+        archProfile.push([wp.x, wp.y + wY]);
+      }
+      return archProfile;
+    };
 
-    // Glowing ice ribs hugging the concave ceiling arch!
+    const zSteps = Math.max(26, Math.ceil(length / 5));
+    group.add(buildVariableLoft((f) => makeCeilingSlice(f, 0), iceCeilingMat, zSteps));
+    // Thick undulating snowy glacier roof cap sculpted right over the rolling ceiling waves!
+    group.add(buildVariableLoft((f) => makeCeilingSlice(f, 1.9), deepSnowMat, zSteps));
+
+    // Glowing ice ribs following the non-flat rolling ceiling waves!
     const ribMat = new THREE.MeshStandardMaterial({
       color: 0xdbf4ff,
       emissive: new THREE.Color(0x38bdf8),
       emissiveIntensity: 0.42,
       roughness: 0.25,
     });
-    const ribCount = Math.max(2, Math.floor(length / 26));
+    const ribCount = Math.max(3, Math.floor(length / 22));
     for (let r = 0; r < ribCount; r++) {
-      const rz = length * 0.5 - ((r + 0.5) / ribCount) * length;
+      const f = (r + 0.5) / ribCount;
+      const rz = length * 0.5 - f * length;
       const rib = new THREE.Mesh(
-        new THREE.TorusGeometry(SNOWBALL_FLOOR_EDGE_X * 1.15, 0.2, 6, 16, Math.PI * 0.68),
+        new THREE.TorusGeometry(SNOWBALL_FLOOR_EDGE_X * 1.14, 0.22, 6, 18, Math.PI * 0.7),
         ribMat,
       );
-      rib.position.set(0, SNOWBALL_CEILING_HEIGHT - 2.6, rz);
-      rib.rotation.z = Math.PI * 0.16;
+      rib.position.set(0, SNOWBALL_CEILING_HEIGHT + waveAtF(f) - 2.1, rz);
+      rib.rotation.z = Math.PI * 0.15;
       group.add(rib);
     }
+
+    // Vast distant winter valley & dense pine forest massif far below the ceiling abyss!
+    addDistantAbyssPineForest(group, length);
   }
 
+  applyComicStyleToHierarchy(group, 0.58);
   return group;
+}
+
+/**
+ * Adds a sweeping snowy mountain valley floor + dense distant pine forest massif (`InstancedMesh`)
+ * far below `ceiling_arch` and `wall_only_*` sections so the abyss opens onto a rich winter forest panorama!
+ */
+function addDistantAbyssPineForest(parent: THREE.Group, length: number): void {
+  const valleyY = -20.5;
+  const spanLen = length + 65;
+
+  // Distant snowy valley basin floor far below the open chasm
+  const valleyGeo = new THREE.PlaneGeometry(175, spanLen, 14, Math.max(8, Math.ceil(spanLen / 22)));
+  const pos = valleyGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const ridge = Math.abs(vx) * 0.08 + Math.sin(vx * 0.08 + vy * 0.04) * 1.85;
+    pos.setZ(i, ridge);
+  }
+  valleyGeo.computeVertexNormals();
+  const valleyMat = new THREE.MeshStandardMaterial({
+    color: 0xb7d4f5,
+    roughness: 0.92,
+    metalness: 0.02,
+  });
+  const valleyFloor = new THREE.Mesh(valleyGeo, valleyMat);
+  valleyFloor.rotation.x = -Math.PI / 2;
+  valleyFloor.position.set(0, valleyY, 0);
+  parent.add(valleyFloor);
+
+  // Dense distant instanced spruce forest massif covering the snowy valley floor below!
+  const treeCount = Math.min(240, Math.max(85, Math.floor(spanLen * 0.85)));
+  const trunkGeo = new THREE.CylinderGeometry(0.28, 0.45, 2.2, 5);
+  trunkGeo.translate(0, 1.1, 0);
+  const foliageLowGeo = new THREE.ConeGeometry(2.3, 4.4, 6);
+  foliageLowGeo.translate(0, 3.6, 0);
+  const foliageTopGeo = new THREE.ConeGeometry(1.55, 3.2, 6);
+  foliageTopGeo.translate(0, 6.0, 0);
+  const snowCapGeo = new THREE.ConeGeometry(1.1, 1.5, 6);
+  snowCapGeo.translate(0, 7.1, 0);
+
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b281c, roughness: 0.92 });
+  const foliageMat = new THREE.MeshStandardMaterial({ color: 0x164a38, roughness: 0.88 });
+  const foliageTopMat = new THREE.MeshStandardMaterial({ color: 0x1f6348, roughness: 0.86 });
+  const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xe6f2ff, roughness: 0.88 });
+
+  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
+  const lows = new THREE.InstancedMesh(foliageLowGeo, foliageMat, treeCount);
+  const tops = new THREE.InstancedMesh(foliageTopGeo, foliageTopMat, treeCount);
+  const caps = new THREE.InstancedMesh(snowCapGeo, snowCapMat, treeCount);
+
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < treeCount; i++) {
+    // Deterministic Halton-like spread across the wide valley floor below
+    const h1 = ((i * 73 + 19) % 1000) / 1000;
+    const h2 = ((i * 197 + 41) % 1000) / 1000;
+    const h3 = ((i * 311 + 7) % 1000) / 1000;
+    const tx = (h1 - 0.5) * 145;
+    const tz = (h2 - 0.5) * (spanLen - 6);
+    const ty = valleyY + Math.abs(tx) * 0.08 + Math.sin(tx * 0.08 - tz * 0.04) * 1.45 - 0.3;
+    const s = 0.85 + h3 * 0.85;
+    dummy.position.set(tx, ty, tz);
+    dummy.rotation.set(0, h1 * Math.PI * 2, 0);
+    dummy.scale.set(s, s * (0.9 + h2 * 0.35), s);
+    dummy.updateMatrix();
+    trunks.setMatrixAt(i, dummy.matrix);
+    lows.setMatrixAt(i, dummy.matrix);
+    tops.setMatrixAt(i, dummy.matrix);
+    caps.setMatrixAt(i, dummy.matrix);
+  }
+  trunks.instanceMatrix.needsUpdate = true;
+  lows.instanceMatrix.needsUpdate = true;
+  tops.instanceMatrix.needsUpdate = true;
+  caps.instanceMatrix.needsUpdate = true;
+  parent.add(trunks, lows, tops, caps);
 }
 
 /**
@@ -989,6 +1083,7 @@ export function createSnowballHazardMesh(
     }
   }
 
+  applyComicStyleToHierarchy(g, 0.74);
   return g;
 }
 
@@ -1008,31 +1103,388 @@ export function placeOnSnowballSurface(
 }
 
 /**
- * Creates a glistening melt puddle + rising steam puffs & Matrix bullet-time shockwave rings
- * for the Stage 2 victory finale cutscene!
+ * Creates a punchy 3D comic-book starburst BOOM explosion rig (spiky yellow/red/white star + snow blast puffs)
+ * used right when Santa lands on Fox in the Stage 2 intro cutscene!
  */
-export function createFinaleEffectsRig(): {
+export function createComicBoomBurstMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const yellowMat = new THREE.MeshBasicMaterial({ color: 0xffe600 });
+  const redMat = new THREE.MeshBasicMaterial({ color: 0xff2f1f });
+  const inkMat = new THREE.MeshBasicMaterial({ color: 0x0b0f22 });
+  const snowMat = new THREE.MeshBasicMaterial({ color: 0xf4faff });
+
+  // Outer black ink starburst spikes
+  const spikeCount = 14;
+  for (let i = 0; i < spikeCount; i++) {
+    const phi = Math.acos(1 - (2 * (i + 0.5)) / spikeCount);
+    const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+    const dir = new THREE.Vector3(
+      Math.sin(phi) * Math.cos(theta),
+      Math.cos(phi),
+      Math.sin(phi) * Math.sin(theta),
+    ).normalize();
+
+    const outerSpike = new THREE.Mesh(new THREE.ConeGeometry(0.52, 2.35, 5), i % 2 === 0 ? redMat : yellowMat);
+    outerSpike.position.copy(dir).multiplyScalar(1.05);
+    outerSpike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    g.add(outerSpike);
+
+    const inkSpike = new THREE.Mesh(new THREE.ConeGeometry(0.58, 2.48, 5), inkMat);
+    inkSpike.position.copy(dir).multiplyScalar(1.02);
+    inkSpike.quaternion.copy(outerSpike.quaternion);
+    inkSpike.scale.set(1.08, 1.02, 1.08);
+    inkSpike.material = new THREE.MeshBasicMaterial({ color: 0x0b0f22, side: THREE.BackSide });
+    g.add(inkSpike);
+  }
+
+  // Bright comic flash core & snow cloud ring
+  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 1), snowMat);
+  g.add(core);
+
+  for (let i = 0; i < 8; i++) {
+    const ang = (i / 8) * Math.PI * 2;
+    const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(0.56, 1), snowMat);
+    puff.position.set(Math.cos(ang) * 1.45, Math.sin(ang) * 0.7, Math.sin(ang) * 1.45);
+    g.add(puff);
+  }
+
+  g.visible = false;
+  return g;
+}
+
+/**
+ * Generates a crisp white grid canvas texture for the Stage 2 Finish & Finale Tennis Court Net.
+ */
+function createTennisNetTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, 256, 128);
+  // Subtle mesh shadow & bold crisp white tennis net squares
+  ctx.fillStyle = 'rgba(12, 22, 42, 0.16)';
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.strokeStyle = 'rgba(248, 252, 255, 0.94)';
+  ctx.lineWidth = 3;
+  for (let x = 0; x <= 256; x += 16) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 128);
+    ctx.stroke();
+  }
+  for (let y = 0; y <= 128; y += 16) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(256, y);
+    ctx.stroke();
+  }
+  // Thick top white canvas headband tape
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, 256, 14);
+  ctx.fillStyle = '#0d1528';
+  ctx.fillRect(0, 14, 256, 3);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.repeat.set(6, 1);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Visible Tennis Court Net mounted right at `goalDistance` on the Stage 2 slope so the player
+ * sees the tennis court finish net rushing up right before impact!
+ */
+export function createFinishTennisNet(): THREE.Group {
+  const g = new THREE.Group();
+  const netTex = createTennisNetTexture();
+
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x16593e, roughness: 0.42, metalness: 0.35 });
+  const tapeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 });
+  const netMat = new THREE.MeshStandardMaterial({
+    map: netTex,
+    transparent: true,
+    alphaTest: 0.08,
+    side: THREE.DoubleSide,
+    roughness: 0.65,
+  });
+
+  const netWidth = SNOWBALL_FLOOR_EDGE_X * 2.18;
+  const netHeight = 3.2;
+
+  for (const s of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, netHeight + 0.4, 10), postMat);
+    post.position.set(s * (netWidth * 0.5), (netHeight + 0.4) * 0.5, 0);
+    g.add(post);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), tapeMat);
+    cap.position.set(s * (netWidth * 0.5), netHeight + 0.45, 0);
+    g.add(cap);
+  }
+
+  const netMesh = new THREE.Mesh(new THREE.PlaneGeometry(netWidth, netHeight, 12, 4), netMat);
+  netMesh.position.set(0, netHeight * 0.5 + 0.1, 0);
+  g.add(netMesh);
+
+  // Green tennis court slab extending directly behind the finish net!
+  const courtSlab = new THREE.Mesh(
+    new THREE.BoxGeometry(netWidth + 4.5, 0.3, 28),
+    new THREE.MeshStandardMaterial({ color: 0x1c7554, roughness: 0.78 }),
+  );
+  courtSlab.position.set(0, -0.05, -14);
+  g.add(courtSlab);
+
+  applyComicStyleToHierarchy(g, 0.62);
+  return g;
+}
+
+/**
+ * Builds a dynamic Alpine Moose with Santa's red Gift Sack hooked firmly onto its branching antlers!
+ */
+export function createMooseWithGiftSackMesh(textures: ProceduralTexturePack): THREE.Group {
+  const moose = createSnowballHazardMesh('moose', textures, 2);
+
+  // Santa's bulging red velvet gift sack hooked right onto the moose's right palmate antler!
+  const sackGroup = new THREE.Group();
+  const sackMat = new THREE.MeshStandardMaterial({ color: 0xd91926, roughness: 0.62 });
+  const ropeMat = new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.5 });
+
+  const bagBody = new THREE.Mesh(new THREE.DodecahedronGeometry(0.52, 1), sackMat);
+  bagBody.scale.set(0.95, 1.15, 0.88);
+  bagBody.position.set(0, -0.42, 0);
+  sackGroup.add(bagBody);
+
+  const bagNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 0.22, 8), sackMat);
+  bagNeck.position.set(0, 0.08, 0);
+  sackGroup.add(bagNeck);
+
+  const tieBand = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.045, 6, 12), ropeMat);
+  tieBand.rotation.x = Math.PI / 2;
+  tieBand.position.set(0, 0.14, 0);
+  sackGroup.add(tieBand);
+
+  // Gift boxes poking slightly out of the tied neck
+  const giftBox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.24, 0.24),
+    new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.45 }),
+  );
+  giftBox.position.set(0.08, 0.26, 0.04);
+  giftBox.rotation.set(0.25, 0.4, -0.2);
+  sackGroup.add(giftBox);
+
+  // Hook directly onto the right branching moose antler at (0.85, 2.95, 1.15)
+  sackGroup.position.set(0.86, 2.84, 1.18);
+  sackGroup.rotation.z = -0.24;
+  moose.add(sackGroup);
+
+  applyComicStyleToHierarchy(moose, 0.74);
+  return moose;
+}
+
+export interface FinaleScatterActor {
+  mesh: THREE.Group;
+  kind: AttachedSkier['kind'];
+  dirX: number;
+  dirZ: number;
+  speed: number;
+  startDelay: number;
+  bobPhase: number;
+}
+
+export interface FinaleArenaRig {
   root: THREE.Group;
   meltPuddle: THREE.Mesh;
   matrixRings: THREE.Mesh[];
   steamPuffs: THREE.Mesh[];
-} {
+  /** Deformable tennis court net cloth mesh */
+  tennisNetMesh: THREE.Mesh;
+  /** Original vertex positions of tennis net so we can bulge & rebound elastically! */
+  tennisNetBasePos: Float32Array;
+  /** Debris snow boulders bursting when the giant snowball breaks apart */
+  snowChunks: THREE.Mesh[];
+  /** Moose running off into the pine thicket with Santa's gift sack hooked on its antlers! */
+  mooseWithSack: THREE.Group;
+  /** Dynamic container for all collected skiers/snowboarders/bears/moose scattering away */
+  scatterGroup: THREE.Group;
+  scatterActors: FinaleScatterActor[];
+  /** Comic BOOM starburst for the tennis net impact */
+  impactStarburst: THREE.Group;
+}
+
+/**
+ * Builds the complete Mountain-Base Outdoor Tennis Court + Dense Pine Forest Thicket Finale Arena:
+ * - Blue/green marked outdoor winter tennis court with snow-dusted apron
+ * - Tall taut Tennis Net (`z = -2.1` local) with deformable vertices for snowball impact & rebound
+ * - Dense pine forest thicket (`чаща леса`) framing the back/sides where the Moose flees with the gift sack
+ * - Snowball debris chunks, Moose-with-gift-sack-on-antlers, and dynamic scattering crowd container
+ * - Matrix Bullet-Time glowing shockwave rings for Act 2 & QTE boss duel!
+ */
+export function createFinaleEffectsRig(textures?: ProceduralTexturePack): FinaleArenaRig {
   const root = new THREE.Group();
 
-  const meltPuddle = new THREE.Mesh(
-    new THREE.CircleGeometry(2.8, 28),
+  // 1. Wide snowy clearing floor surrounding the outdoor tennis court
+  const snowGround = new THREE.Mesh(
+    new THREE.PlaneGeometry(140, 140),
+    new THREE.MeshStandardMaterial({ color: 0xeaf4ff, roughness: 0.88 }),
+  );
+  snowGround.rotation.x = -Math.PI / 2;
+  snowGround.position.y = -0.04;
+  snowGround.receiveShadow = true;
+  root.add(snowGround);
+
+  // 2. Outdoor Mountain Tennis Court (blue apron + tournament green court + crisp white court markings!)
+  const apron = new THREE.Mesh(
+    new THREE.BoxGeometry(22.5, 0.14, 32),
+    new THREE.MeshStandardMaterial({ color: 0x1e4d82, roughness: 0.78 }),
+  );
+  apron.position.set(0, -0.02, 0.5);
+  apron.receiveShadow = true;
+  root.add(apron);
+
+  const courtSurface = new THREE.Mesh(
+    new THREE.BoxGeometry(15.2, 0.16, 25.5),
+    new THREE.MeshStandardMaterial({ color: 0x1a7a56, roughness: 0.74 }),
+  );
+  courtSurface.position.set(0, 0.0, 0.5);
+  courtSurface.receiveShadow = true;
+  root.add(courtSurface);
+
+  // Crisp white painted tennis court lines!
+  const lineMat = new THREE.MeshBasicMaterial({ color: 0xf8fbff });
+  const addCourtLine = (w: number, l: number, x: number, z: number) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), lineMat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.095, z);
+    root.add(m);
+  };
+  // Outer doubles sidelines & baselines
+  addCourtLine(0.18, 24.4, -7.2, 0.5);
+  addCourtLine(0.18, 24.4, 7.2, 0.5);
+  addCourtLine(14.58, 0.18, 0, -11.7);
+  addCourtLine(14.58, 0.18, 0, 12.7);
+  // Singles sidelines
+  addCourtLine(0.14, 24.4, -5.4, 0.5);
+  addCourtLine(0.14, 24.4, 5.4, 0.5);
+  // Service lines & center service line
+  addCourtLine(10.8, 0.14, 0, -6.2);
+  addCourtLine(10.8, 0.14, 0, 6.2);
+  addCourtLine(0.14, 12.4, 0, 0.0);
+
+  // 3. Tall Taut Tennis Court Net across local z = -2.2 (snowball crashes into it from +Z -> -Z!)
+  const netWidth = 16.4;
+  const netHeight = 3.1;
+  const netZ = -2.2;
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x144530, roughness: 0.38, metalness: 0.4 });
+  const capMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 });
+  for (const s of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.18, netHeight + 0.35, 10), postMat);
+    post.position.set(s * (netWidth * 0.5), (netHeight + 0.35) * 0.5, netZ);
+    post.castShadow = true;
+    root.add(post);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.21, 8, 8), capMat);
+    cap.position.set(s * (netWidth * 0.5), netHeight + 0.38, netZ);
+    root.add(cap);
+  }
+
+  const netTex = createTennisNetTexture();
+  const netGeo = new THREE.PlaneGeometry(netWidth, netHeight, 24, 8);
+  const netBasePos = new Float32Array((netGeo.attributes.position as THREE.BufferAttribute).array);
+  const tennisNetMesh = new THREE.Mesh(
+    netGeo,
     new THREE.MeshStandardMaterial({
-      color: 0x6fd8ff,
-      emissive: new THREE.Color(0x1b6ca8),
-      emissiveIntensity: 0.35,
-      roughness: 0.12,
-      metalness: 0.35,
+      map: netTex,
+      transparent: true,
+      alphaTest: 0.08,
+      side: THREE.DoubleSide,
+      roughness: 0.6,
+    }),
+  );
+  tennisNetMesh.position.set(0, netHeight * 0.5 + 0.12, netZ);
+  root.add(tennisNetMesh);
+
+  // 4. Dense Alpine Pine Forest Thicket ("чаща леса") wrapping behind & right/left of the Tennis Court!
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4f301a, roughness: 0.9 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x15563b, roughness: 0.84 });
+  const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xf0f7ff, roughness: 0.86 });
+
+  const buildThicketPine = (x: number, z: number, sc: number) => {
+    const tree = new THREE.Group();
+    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 2.2, 7), trunkMat);
+    tr.position.y = 1.1;
+    tree.add(tr);
+    const c1 = new THREE.Mesh(new THREE.ConeGeometry(1.9, 2.8, 7), leafMat);
+    c1.position.y = 2.7;
+    tree.add(c1);
+    const c2 = new THREE.Mesh(new THREE.ConeGeometry(1.42, 2.3, 7), leafMat);
+    c2.position.y = 4.4;
+    tree.add(c2);
+    const c3 = new THREE.Mesh(new THREE.ConeGeometry(0.92, 1.8, 7), leafMat);
+    c3.position.y = 5.9;
+    tree.add(c3);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.75, 0.95, 7), snowCapMat);
+    cap.position.y = 6.55;
+    tree.add(cap);
+    tree.position.set(x, 0, z);
+    tree.scale.setScalar(sc);
+    root.add(tree);
+  };
+
+  // Dense northern pine forest wall (z = -15..-32) + left/right flank thickets
+  for (let i = 0; i < 36; i++) {
+    const h1 = ((i * 53 + 17) % 100) / 100;
+    const h2 = ((i * 89 + 31) % 100) / 100;
+    const x = -28 + (i / 35) * 56 + (h1 - 0.5) * 2.4;
+    const z = -15.5 - h2 * 16.5;
+    buildThicketPine(x, z, 0.95 + h1 * 0.75);
+  }
+  for (let i = 0; i < 16; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const z = -12 + Math.floor(i / 2) * 3.6;
+    const x = side * (14.5 + ((i * 37) % 10) * 0.9);
+    buildThicketPine(x, z, 0.9 + ((i * 17) % 7) * 0.1);
+  }
+
+  // 5. Snow chunks (shattered snowball pieces on the court!)
+  const snowChunks: THREE.Mesh[] = [];
+  const chunkMat = new THREE.MeshStandardMaterial({ color: 0xf4f9ff, roughness: 0.82 });
+  for (let i = 0; i < 14; i++) {
+    const chunk = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.32 + (i % 4) * 0.14, 1),
+      chunkMat,
+    );
+    chunk.visible = false;
+    root.add(chunk);
+    snowChunks.push(chunk);
+  }
+
+  // 6. Moose with Santa's red Gift Sack hooked onto its antlers!
+  const mooseWithSack = textures
+    ? createMooseWithGiftSackMesh(textures)
+    : new THREE.Group();
+  mooseWithSack.visible = false;
+  root.add(mooseWithSack);
+
+  // 7. Dynamic scattering crowd container (populated with actual collected skiers/snowboarders/bears/moose!)
+  const scatterGroup = new THREE.Group();
+  root.add(scatterGroup);
+
+  // 8. Comic starburst on tennis net smash
+  const impactStarburst = createComicBoomBurstMesh();
+  impactStarburst.position.set(0, 1.8, netZ + 0.5);
+  root.add(impactStarburst);
+
+  // 9. Compact snow pile / melt patch at center court + Matrix shockwave rings + steam puffs
+  const meltPuddle = new THREE.Mesh(
+    new THREE.CircleGeometry(2.6, 24),
+    new THREE.MeshStandardMaterial({
+      color: 0xdceeff,
+      roughness: 0.72,
       transparent: true,
       opacity: 0.85,
     }),
   );
   meltPuddle.rotation.x = -Math.PI / 2;
-  meltPuddle.position.y = 0.04;
+  meltPuddle.position.set(0, 0.11, 0.0);
   meltPuddle.scale.setScalar(0.01);
   root.add(meltPuddle);
 
@@ -1065,5 +1517,64 @@ export function createFinaleEffectsRig(): {
     steamPuffs.push(puff);
   }
 
-  return { root, meltPuddle, matrixRings, steamPuffs };
+  applyComicStyleToHierarchy(root, 0.62);
+
+  return {
+    root,
+    meltPuddle,
+    matrixRings,
+    steamPuffs,
+    tennisNetMesh,
+    tennisNetBasePos: netBasePos,
+    snowChunks,
+    mooseWithSack,
+    scatterGroup,
+    scatterActors: [],
+    impactStarburst,
+  };
+}
+
+/**
+ * Rebuilds the Finale scattering crowd inside `rig.scatterGroup` using the actual list of
+ * skiers, snowboarders, bears, and moose collected throughout Stage 2!
+ */
+export function populateFinaleScatterCrowd(
+  rig: FinaleArenaRig,
+  collectedKinds: AttachedSkier['kind'][],
+  textures: ProceduralTexturePack,
+): void {
+  while (rig.scatterGroup.children.length > 0) {
+    rig.scatterGroup.remove(rig.scatterGroup.children[0]);
+  }
+  rig.scatterActors.length = 0;
+
+  // Use EVERY person & animal collected in Stage 2 (capped cleanly at 28 for silky 60 FPS),
+  // with a lively default mix if launched directly via Studio/URL tester!
+  const source: AttachedSkier['kind'][] =
+    collectedKinds.length > 0
+      ? collectedKinds.slice(0, 28)
+      : ['skier', 'snowboarder', 'bear', 'skier', 'moose', 'snowboarder', 'bear', 'skier'];
+
+  for (let i = 0; i < source.length; i++) {
+    const kind = source[i];
+    const mesh = createSnowballHazardMesh(kind, textures, i);
+    mesh.scale.setScalar(kind === 'moose' || kind === 'bear' ? 0.85 : 0.92);
+    mesh.visible = false;
+    rig.scatterGroup.add(mesh);
+
+    // Spread radially in all directions (avoiding straight at the camera +Z narrow cone)
+    const angle = ((i + 0.5) / source.length) * Math.PI * 1.72 - Math.PI * 0.86;
+    const dirX = Math.sin(angle);
+    const dirZ = -Math.cos(angle) * 0.82 + (i % 3 === 0 ? 0.45 : -0.15);
+    const len = Math.hypot(dirX, dirZ) || 1;
+    rig.scatterActors.push({
+      mesh,
+      kind,
+      dirX: dirX / len,
+      dirZ: dirZ / len,
+      speed: kind === 'moose' ? 8.2 : kind === 'bear' ? 6.4 : 7.4 + (i % 4) * 0.75,
+      startDelay: (i % 5) * 0.06,
+      bobPhase: i * 1.37,
+    });
+  }
 }

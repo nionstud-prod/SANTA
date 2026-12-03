@@ -9,12 +9,14 @@ import {
   SNOWBALL_MAX_SPEED,
   SNOWBALL_START_SPEED,
   SNOWBALL_WALL_BOW_X,
+  computeCeilingWaveY,
   computeSnowballCrossSectionPose,
   computeSnowballSpeed,
   createInitialSnowballState,
   estimateSnowballDescentDurationSeconds,
   findSnowballSectionAt,
   generateSnowballCourse,
+  isSnowballCollectibleTarget,
   sampleSnowballWallPoint,
   steerSnowball,
   stepSnowballSimulation,
@@ -180,12 +182,61 @@ test('Skiers, bears, and moose stick onto the snowball, award bonus score, and c
     sim.attachedSkiers.map((a) => a.kind),
     ['skier', 'bear', 'moose'],
   );
+  assert.deepEqual(sim.collectedHistory, ['skier', 'bear', 'moose']);
   assert.equal(sim.attachedSkiers.length, 3);
   assert.equal(sim.stuckTotal, 3);
   assert.equal(sim.crashed, false);
   assert.equal(sim.hearts, 1);
   assert.ok(sim.rewindEnergy >= 0.75, `Collecting targets should charge rewind, got ${sim.rewindEnergy}`);
   assert.ok(sim.radius <= SNOWBALL_MAX_RADIUS, 'Snowball radius stays capped to preserve forward visibility');
+});
+
+test('Stage 2 transition zones (floor<->wall and wall<->ceiling) have ZERO deadly obstacles, and ceiling road is non-flat', () => {
+  const course = generateSnowballCourse(2026);
+  const boundaries: number[] = [];
+  for (let i = 0; i < course.sections.length - 1; i++) {
+    const a = course.sections[i];
+    const b = course.sections[i + 1];
+    if (
+      a.kind === 'wall_only_left' ||
+      a.kind === 'wall_only_right' ||
+      a.kind === 'ceiling_arch' ||
+      b.kind === 'wall_only_left' ||
+      b.kind === 'wall_only_right' ||
+      b.kind === 'ceiling_arch'
+    ) {
+      boundaries.push(a.endDist);
+    }
+  }
+  assert.ok(boundaries.length >= 4, 'Expected multiple wall/ceiling transition boundaries');
+
+  for (const h of course.hazards) {
+    if (isSnowballCollectibleTarget(h.kind)) continue;
+    for (const bDist of boundaries) {
+      assert.ok(
+        Math.abs(h.dist - bDist) >= 35.9,
+        `Deadly obstacle ${h.kind} at dist=${h.dist.toFixed(1)} is too close to wall/ceiling transition at ${bDist}!`,
+      );
+    }
+  }
+
+  // Verify ceiling_arch has genuine non-flat rolling waves while blending smoothly to 0 at endpoints
+  const ceilSec = course.sections.find((s) => s.kind === 'ceiling_arch')!;
+  assert.equal(computeCeilingWaveY(ceilSec.startDist, course.sections), 0);
+  assert.equal(computeCeilingWaveY(ceilSec.endDist, course.sections), 0);
+  let minWave = Infinity;
+  let maxWave = -Infinity;
+  for (let d = ceilSec.startDist; d <= ceilSec.endDist; d += 2) {
+    const w = computeCeilingWaveY(d, course.sections);
+    if (w < minWave) minWave = w;
+    if (w > maxWave) maxWave = w;
+  }
+  assert.ok(maxWave - minWave > 2.2, `Expected non-flat rolling ceiling wave span > 2.2m, got ${(maxWave - minWave).toFixed(2)}m`);
+
+  // Transverse arch dome lift makes center ceiling clearly higher than outer lanes (non-flat cross-section!)
+  const cMid = computeSnowballCrossSectionPose(0, 1, SNOWBALL_BASE_RADIUS, 0);
+  const cEdge = computeSnowballCrossSectionPose(1, 1, SNOWBALL_BASE_RADIUS, 0);
+  assert.ok(cMid.y - cEdge.y > 0.35, `Expected arched non-flat ceiling dome lift, got diff=${(cMid.y - cEdge.y).toFixed(2)}m`);
 });
 
 test('Deadly tree hit offers last-life Time Rewind freeze when charged, or launches Santa & Fox far away on crash', () => {

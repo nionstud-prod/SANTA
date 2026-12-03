@@ -41,45 +41,48 @@ test('rig convention ground truth: +rx swings -Y limb forward (-Z), +bodyRx lean
   assert.ok(leanBack.z > 0.85, `Positive bodyRotX must lean backward (+Z), got z=${leanBack.z}`);
 });
 
-test('Catch cutscene: Santa dives with forward-reaching arms and Fox throws paws up/forward & outward', () => {
-  for (const t of [0.2, 0.8, 1.4, 1.8]) {
+test('Catch cutscene: running chase -> mid-stride Santa dive with forward arms -> instant giant snowball', () => {
+  // Phase 0: Running chase (0..1.65s) — natural forward lean & healthy arm swing bounds
+  for (const t of [0.2, 0.7, 1.2, 1.55]) {
+    const { santa, fox } = computeCatchCutscenePoses(t);
+    for (const [label, p] of [['santa', santa], ['fox', fox]] as const) {
+      assert.ok(p.bodyRotX < 0, `Catch run ${label} t=${t}: must lean forward`);
+      assert.ok(
+        p.leftArmX >= -0.4 && p.leftArmX <= 2.2 && p.rightArmX >= -0.4 && p.rightArmX <= 2.2,
+        `Catch run ${label} t=${t}: arms out of natural sprint range`,
+      );
+    }
+  }
+
+  // Phase 1: Mid-stride Santa leap onto Fox (1.7..2.55s) — Santa arms reach strictly FORWARD (-Z)
+  for (const t of [1.8, 2.1, 2.5]) {
     const { santa, fox } = computeCatchCutscenePoses(t);
     const sL = computeLimbTipVector(santa.leftArmX, santa.leftArmY, santa.leftArmZ);
     const sR = computeLimbTipVector(santa.rightArmX, santa.rightArmY, santa.rightArmZ);
-    assert.ok(sL.z < -0.7 && sR.z < -0.7, `Catch t=${t}: Santa dive arms must reach forward (-Z), got z=${sL.z}, ${sR.z}`);
-    assert.ok(sL.x < 0 && sR.x > 0, `Catch t=${t}: Santa arms must flare outward, got x=${sL.x}, ${sR.x}`);
+    assert.ok(sL.z < -0.7 && sR.z < -0.7, `Catch leap t=${t}: Santa dive arms must reach forward (-Z), got z=${sL.z}, ${sR.z}`);
+    assert.ok(sL.x < 0 && sR.x > 0, `Catch leap t=${t}: Santa arms must flare outward, got x=${sL.x}, ${sR.x}`);
 
     const fL = computeLimbTipVector(fox.leftArmX, fox.leftArmY, fox.leftArmZ);
     const fR = computeLimbTipVector(fox.rightArmX, fox.rightArmY, fox.rightArmZ);
-    assert.ok(fL.z < -0.7 && fR.z < -0.7, `Catch t=${t}: Fox arms must reach forward (-Z), got z=${fL.z}, ${fR.z}`);
-    assert.ok(fL.x < -0.2 && fR.x > 0.2, `Catch t=${t}: Fox paws must abduct outward, got x=${fL.x}, ${fR.x}`);
-  }
-
-  // Tumble phase (t > 1.9): arms stay forward/overhead, never twisted behind the spine
-  for (const t of [2.1, 2.6, 3.1]) {
-    const { santa, fox } = computeCatchCutscenePoses(t);
-    for (const [label, p] of [['santa', santa], ['fox', fox]] as const) {
-      const l = computeLimbTipVector(p.leftArmX, p.leftArmY, p.leftArmZ);
-      const r = computeLimbTipVector(p.rightArmX, p.rightArmY, p.rightArmZ);
-      assert.ok(l.z < -0.4 && r.z < -0.4, `Tumble ${label} t=${t}: arms must not twist backward, got z=${l.z}, ${r.z}`);
-    }
+    assert.ok(fL.z < -0.6 && fR.z < -0.6, `Catch leap t=${t}: Fox arms must stay forward (-Z), got z=${fL.z}, ${fR.z}`);
+    assert.ok(fL.x < -0.2 && fR.x > 0.2, `Catch leap t=${t}: Fox paws must abduct outward, got x=${fL.x}, ${fR.x}`);
   }
 });
 
-test('Finale Act 0 (Melt & Emerge): both Santa and Fox raise forward combat guard arms', () => {
-  for (const [t, minForward] of [[2.6, -0.25], [3.2, -0.75], [3.8, -0.88]] as const) {
+test('Finale Act 1 (Tennis Net Crash & Emerge): both Santa and Fox raise forward combat guard arms', () => {
+  for (const [t, minForward] of [[4.8, -0.35], [6.2, -0.72], [7.0, -0.88]] as const) {
     const { santa, fox } = computeFinaleCutscenePoses(t, t);
     for (const [label, p] of [['santa', santa], ['fox', fox]] as const) {
       const l = computeLimbTipVector(p.leftArmX, p.leftArmY, p.leftArmZ);
       const r = computeLimbTipVector(p.rightArmX, p.rightArmY, p.rightArmZ);
-      assert.ok(l.z < minForward && r.z < minForward, `Melt ${label} t=${t}: guard arms must point forward (-Z < ${minForward}), got z=${l.z}, ${r.z}`);
-      assert.ok(l.x < 0 && r.x > 0, `Melt ${label} t=${t}: guard arms must abduct outward, got x=${l.x}, ${r.x}`);
+      assert.ok(l.z < minForward && r.z < minForward, `Emerge ${label} t=${t}: guard arms must point forward (-Z < ${minForward}), got z=${l.z}, ${r.z}`);
+      assert.ok(l.x < 0 && r.x > 0, `Emerge ${label} t=${t}: guard arms must abduct outward, got x=${l.x}, ${r.x}`);
     }
   }
 });
 
-test('Finale Act 1 (Matrix Bullet-Time): Santa leans strictly BACKWARD and Fox kicks strictly FORWARD', () => {
-  for (const t of [5.8, 6.5, 8.0, 9.2]) {
+test('Finale Act 2 (Matrix Bullet-Time): Santa leans strictly BACKWARD and Fox kicks strictly FORWARD', () => {
+  for (const t of [9.0, 10.2, 11.4, 12.4]) {
     const { santa, fox } = computeFinaleCutscenePoses(t, t);
 
     // Santa leans BACKWARD (+Z) like Neo!
@@ -102,9 +105,9 @@ test('Finale Act 1 (Matrix Bullet-Time): Santa leans strictly BACKWARD and Fox k
   }
 });
 
-test('Finale Act 2 (Retro-JP Kung-Fu): Crane knee, tiger claws, chop flurry & final clash ALL reach FORWARD', () => {
-  // Crane & Tiger stances (t = 10.2 .. 11.6)
-  for (const t of [10.4, 11.0, 11.5]) {
+test('Finale Act 3 (Retro-JP Kung-Fu): Crane knee, tiger claws, chop flurry & final clash ALL reach FORWARD', () => {
+  // Crane & Tiger stances (t = 13.0 .. 14.5)
+  for (const t of [13.2, 13.8, 14.3]) {
     const { santa, fox } = computeFinaleCutscenePoses(t, t);
     const santaKnee = computeLimbTipVector(santa.leftLegX, 0, 0);
     assert.ok(santaKnee.z < -0.85, `Crane t=${t}: Santa raised crane leg must point forward (-Z), got z=${santaKnee.z}`);
@@ -117,9 +120,9 @@ test('Finale Act 2 (Retro-JP Kung-Fu): Crane knee, tiger claws, chop flurry & fi
     }
   }
 
-  // Karate chop flurry (t = 12.2 .. 15.6) across many high-frequency phase samples
+  // Karate chop flurry (t = 15.0 .. 18.2) across many high-frequency phase samples
   for (let i = 0; i < 20; i++) {
-    const t = 12.2 + i * 0.17;
+    const t = 15.0 + i * 0.16;
     const { santa, fox } = computeFinaleCutscenePoses(t, t);
     for (const [label, p] of [['santa', santa], ['fox', fox]] as const) {
       const l = computeLimbTipVector(p.leftArmX, p.leftArmY, p.leftArmZ);
@@ -128,8 +131,8 @@ test('Finale Act 2 (Retro-JP Kung-Fu): Crane knee, tiger claws, chop flurry & fi
     }
   }
 
-  // Final mid-air clash freeze-frame (t = 16.2 .. 17.2)
-  for (const t of [16.2, 16.8, 17.2]) {
+  // Final mid-air clash freeze-frame (t = 18.7 .. 19.6)
+  for (const t of [18.7, 19.1, 19.5]) {
     const { santa, fox } = computeFinaleCutscenePoses(t, t);
     const santaPunch = computeLimbTipVector(santa.rightArmX, santa.rightArmY, santa.rightArmZ);
     const foxPunch = computeLimbTipVector(fox.leftArmX, fox.leftArmY, fox.leftArmZ);

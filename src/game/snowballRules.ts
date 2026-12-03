@@ -123,16 +123,45 @@ export function estimateSnowballDescentDurationSeconds(steps = 500): number {
 }
 
 /**
+ * Non-flat undulating longitudinal wave height for Stage 2 `ceiling_arch` roads!
+ * Smoothly ramps from 0 at section entry/exit (over 34m) so wall-to-ceiling and
+ * ceiling-to-wall transitions stay 100% seamless while the ceiling road itself rolls dramatically.
+ */
+export function computeCeilingWaveY(
+  dist: number,
+  sections: SnowballCourseSection[],
+): number {
+  for (let i = 0; i < sections.length; i++) {
+    const s = sections[i];
+    if (s.kind !== 'ceiling_arch') continue;
+    if (dist < s.startDist || dist > s.endDist) continue;
+    const into = dist - s.startDist;
+    const rem = s.endDist - dist;
+    const rampLen = 34;
+    const eIn = Math.max(0, Math.min(1, into / rampLen));
+    const eOut = Math.max(0, Math.min(1, rem / rampLen));
+    const env = eIn * eIn * (3 - 2 * eIn) * (eOut * eOut * (3 - 2 * eOut));
+    const localD = dist - s.startDist;
+    const wave =
+      Math.sin(localD * 0.068) * 1.45 +
+      Math.cos(localD * 0.128 + 0.45) * 0.65;
+    return wave * env;
+  }
+  return 0;
+}
+
+/**
  * Maps a continuous cross-section position (`slotPos` in [-2..+2], `ceilingBlend` in [0..1])
  * to exact 3D local coordinates (x, y) and inward surface normal (nx, ny) hugging the unified concave chute:
  * - Floor lanes [-1..+1]: flat deep-snow bed at y = radius.
  * - Curved side walls |slotPos| in (1..2]: smooth floor-edge transition into `sampleSnowballWallPoint(side, theta)`!
- * - Ceiling arch (ceilingBlend = 1, slotPos in [-1..+1]): smooth arched icy ceiling flush with wall top at y = 8.40!
+ * - Ceiling arch (ceilingBlend = 1, slotPos in [-1..+1]): pronounced vaulted & rolling icy ceiling flush with wall top at y = 8.40!
  */
 export function computeSnowballCrossSectionPose(
   slotPos: number,
   ceilingBlend: number,
   radius: number,
+  ceilingWaveY = 0,
 ): SnowballTransform3D {
   const clampedSlot = Math.max(-2, Math.min(2, slotPos));
   const cBlend = Math.max(0, Math.min(1, ceilingBlend));
@@ -168,17 +197,17 @@ export function computeSnowballCrossSectionPose(
     }
   }
 
-  // Ceiling arch position (3 lanes -1, 0, +1 rolling upside down across the icy concave ceiling!)
+  // Non-flat vaulted ceiling arch (3 lanes -1, 0, +1 rolling upside down across the deeply arched, undulating ceiling!)
   const ceilSlot = Math.max(-1.15, Math.min(1.15, clampedSlot));
   const cx = ceilSlot * SNOWBALL_LANE_WIDTH;
   const uCeil = cx / SNOWBALL_FLOOR_EDGE_X;
-  const domeLift = (1 - Math.min(1, uCeil * uCeil)) * 0.42;
-  const cnxRaw = -uCeil * 0.16;
+  const domeLift = (1 - Math.min(1, uCeil * uCeil)) * 1.15;
+  const cnxRaw = -uCeil * 0.38;
   const cnyRaw = -1;
   const cLen = Math.hypot(cnxRaw, cnyRaw) || 1;
   const cnx = cnxRaw / cLen;
   const cny = cnyRaw / cLen;
-  const cy = SNOWBALL_CEILING_HEIGHT + domeLift + cny * radius;
+  const cy = SNOWBALL_CEILING_HEIGHT + ceilingWaveY + domeLift + cny * radius;
 
   if (cBlend <= 0.0001) {
     return {
@@ -458,13 +487,12 @@ export function generateSnowballCourse(seed: number): {
         consumed: false,
       });
     } else if (sec.kind === 'wall_only_left' || sec.kind === 'wall_only_right') {
-      // Curved side-wall chute has alternating obstacles on lower bank (±1) & upper concave wall (±2)
-      // plus rewarding targets on the open bank!
+      // Generous obstacle-free entry (36m) & exit (36m) buffers where road transitions onto/off the side wall or ceiling!
       const side: -1 | 1 = sec.kind === 'wall_only_left' ? -1 : 1;
       const wallSurface: SnowballSurface = side === -1 ? 'left_wall' : 'right_wall';
-      let d = sec.startDist + 26;
+      let d = sec.startDist + 38;
       let toggleHigh = rng() < 0.5;
-      while (d < sec.endDist - 16) {
+      while (d < sec.endDist - 36) {
         const blockedSlot: SnowballSlot = (toggleHigh ? side * 2 : side * 1) as SnowballSlot;
         const openSlot: SnowballSlot = (toggleHigh ? side * 1 : side * 2) as SnowballSlot;
         hazards.push({
@@ -482,7 +510,7 @@ export function generateSnowballCourse(seed: number): {
           hazards.push({
             id: nextHazardId++,
             kind: pickCollectibleKind(),
-            dist: d + 11,
+            dist: d + 10,
             surface: wallSurface,
             slot: openSlot,
             liveSlot: toggleHigh ? side * 1.15 : side * 1.85,
@@ -495,10 +523,10 @@ export function generateSnowballCourse(seed: number): {
         d += 28;
       }
     } else if (sec.kind === 'ceiling_arch') {
-      // Upside-down 3-lane ceiling track with hanging icicle pillars (always leaving 1-2 lanes clear!)
-      let d = sec.startDist + 32;
+      // Upside-down 3-lane vaulted ceiling track with hanging icicle pillars — generous 44m obstacle-free transition zones!
+      let d = sec.startDist + 44;
       let prevSafe: LaneIndex = 0;
-      while (d < sec.endDist - 24) {
+      while (d < sec.endDist - 44) {
         const candidates = allFloorLanes.filter((l) => Math.abs(l - prevSafe) <= 1);
         const safeLane = candidates[Math.floor(rng() * candidates.length)] ?? 0;
         prevSafe = safeLane;
@@ -518,12 +546,38 @@ export function generateSnowballCourse(seed: number): {
             consumed: false,
           });
         }
-        d += 36;
+        d += 38;
       }
     }
   }
 
-  return { sections, hazards, pickups };
+  // Strictly strip ANY deadly obstacle within transition buffers around floor<->wall and wall<->ceiling joints!
+  const transitionBoundaries: number[] = [];
+  for (let i = 0; i < sections.length - 1; i++) {
+    const a = sections[i];
+    const b = sections[i + 1];
+    const involvesWallOrCeiling =
+      a.kind === 'wall_only_left' ||
+      a.kind === 'wall_only_right' ||
+      a.kind === 'ceiling_arch' ||
+      b.kind === 'wall_only_left' ||
+      b.kind === 'wall_only_right' ||
+      b.kind === 'ceiling_arch';
+    if (involvesWallOrCeiling) {
+      transitionBoundaries.push(a.endDist);
+    }
+  }
+  const cleanHazards = hazards.filter((h) => {
+    if (isSnowballCollectibleTarget(h.kind)) return true;
+    for (let i = 0; i < transitionBoundaries.length; i++) {
+      if (Math.abs(h.dist - transitionBoundaries[i]) < 36) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  return { sections, hazards: cleanHazards, pickups };
 }
 
 export function createInitialSnowballState(seed = 2026): SnowballSimState {
@@ -546,6 +600,7 @@ export function createInitialSnowballState(seed = 2026): SnowballSimState {
     score: 0,
     rewindEnergy: 0,
     attachedSkiers: [],
+    collectedHistory: [],
     stuckTotal: 0,
     lastTrailDist: 0,
     fallingOffCliff: false,
@@ -844,6 +899,7 @@ export function stepSnowballSimulation(
           colorIdx: h.id % 5,
         };
         sim.attachedSkiers.push(attached);
+        sim.collectedHistory.push(h.kind);
         if (sim.attachedSkiers.length > SNOWBALL_MAX_VISIBLE_SKIERS) {
           sim.attachedSkiers.shift();
         }

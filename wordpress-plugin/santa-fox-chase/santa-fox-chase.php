@@ -1,9 +1,9 @@
 <?php
 /**
- * Plugin Name: Погоня за Лисом — Охрана Деда Мороза
+ * Plugin Name: БЕГИ ДЕД! БЕГИ!
  * Plugin URI:  https://example.com/santa-fox-chase
- * Description: 3D зимний раннер «Погоня за Лисом — Охрана Деда Мороза» (2-этапная кампания: городская погоня, спуск с горы в гигантском снежном коме со сбором лыжников, медведей и лосей, 3D кат-сцены, интерактивная QTE-драка с Лисом, возврат во времени и мобильное управление). Встраивается через шорткод [santa_fox_chase].
- * Version:     2.1.0
+ * Description: 3D зимний раннер в стиле комикса «БЕГИ ДЕД! БЕГИ!» (2-этапная кампания: городская погоня, спуск с горы в гигантском снежном коме, 3D кат-сцены, финал на теннисном корте с дракой, возврат во времени и мобильное управление). Встраивается через шорткод [santa_fox_chase].
+ * Version:     2.2.0
  * Author:      Santa Fox Chase Studio
  * Requires at least: 5.8
  * Requires PHP: 7.4
@@ -126,7 +126,7 @@ function sfc_render_game_shortcode( $atts ) {
 
 	$html  = $style_once;
 	$html .= '<div id="' . esc_attr( $wrapper_id ) . '" class="sfc-game-shell" style="' . $inline_style . '">';
-	$html .= '<iframe class="sfc-game-frame" src="' . esc_url( $iframe_src ) . '" title="' . esc_attr__( 'Погоня за Лисом — Охрана Деда Мороза', 'santa-fox-chase' ) . '" allow="autoplay; fullscreen" allowfullscreen sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer" loading="lazy"></iframe>';
+	$html .= '<iframe class="sfc-game-frame" src="' . esc_url( $iframe_src ) . '" title="' . esc_attr__( 'БЕГИ ДЕД! БЕГИ!', 'santa-fox-chase' ) . '" allow="autoplay; fullscreen" allowfullscreen sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer" loading="lazy"></iframe>';
 	$html .= '</div>';
 
 	return $html;

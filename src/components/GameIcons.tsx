@@ -233,78 +233,68 @@ export const CheckeredFlagIcon: React.FC<{ className?: string }> = ({
 );
 
 export const TitleEmblemSvg: React.FC<{ className?: string }> = ({
-  className = 'w-full max-w-[460px]',
+  className = 'w-full max-w-[520px]',
 }) => (
-  <svg viewBox="0 0 540 168" className={className} role="img" aria-label="Погоня за Лисом — Охрана Деда Мороза">
+  <svg viewBox="0 0 640 164" className={className} role="img" aria-label="БЕГИ ДЕД! БЕГИ!">
     <defs>
-      <linearGradient id="goldTitle" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stopColor="#fff7b8" />
-        <stop offset="52%" stopColor="#ffd12b" />
-        <stop offset="100%" stopColor="#f08f0a" />
+      <linearGradient id="goldComicTitle" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#fff36b" />
+        <stop offset="48%" stopColor="#ffc80c" />
+        <stop offset="100%" stopColor="#ff7b00" />
       </linearGradient>
-      <linearGradient id="iceBar" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0%" stopColor="#12d6ff" />
-        <stop offset="50%" stopColor="#7cf7ff" />
-        <stop offset="100%" stopColor="#12d6ff" />
+      <linearGradient id="snowCapGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#ffffff" />
+        <stop offset="100%" stopColor="#cfe5ff" />
       </linearGradient>
-      <filter id="titleDrop" x="-10%" y="-10%" width="120%" height="130%">
-        <feDropShadow dx="0" dy="5" stdDeviation="3" floodColor="#061238" floodOpacity="0.85" />
+      <filter id="titleDrop" x="-10%" y="-12%" width="120%" height="135%">
+        <feDropShadow dx="0" dy="8" stdDeviation="4" floodColor="#041136" floodOpacity="0.9" />
       </filter>
     </defs>
 
-    {/* Tactical ОХРАНА crest ribbon above main display text */}
+    {/* Primary Bold Snow-Capped Comic Display Title */}
     <g filter="url(#titleDrop)">
-      <rect x="92" y="10" width="356" height="36" rx="11" fill="#111622" stroke="#eef6ff" strokeWidth="3" />
+      {/* Deep dark navy comic 3D extrusion layer */}
       <text
-        x="270"
-        y="34"
+        x="320"
+        y="124"
         textAnchor="middle"
-        fill="#ffffff"
-        fontSize="17"
-        fontWeight="900"
-        letterSpacing="2.4"
-        fontFamily="Rubik, sans-serif"
-      >
-        ОХРАНА ДЕДА МОРОЗА
-      </text>
-    </g>
-
-    {/* Decorative glowing cyan snowflake divider bars */}
-    <rect x="20" y="25" width="60" height="5" rx="2.5" fill="url(#iceBar)" />
-    <rect x="460" y="25" width="60" height="5" rx="2.5" fill="url(#iceBar)" />
-
-    {/* Primary Bold Toy-Arcade Display Lockup */}
-    <g filter="url(#titleDrop)">
-      <text
-        x="270"
-        y="102"
-        textAnchor="middle"
-        fill="url(#goldTitle)"
-        stroke="#081744"
-        strokeWidth="12"
+        fill="#061947"
+        stroke="#061947"
+        strokeWidth="18"
+        strokeLinejoin="round"
         paintOrder="stroke fill"
-        fontSize="58"
+        fontSize="66"
         fontWeight="900"
         letterSpacing="1.5"
         fontFamily="Rubik, sans-serif"
       >
-        ПОГОНЯ
+        БЕГИ ДЕД! БЕГИ!
       </text>
+      {/* Glossy Golden-Orange Front Face */}
       <text
-        x="270"
-        y="150"
+        x="320"
+        y="116"
         textAnchor="middle"
-        fill="#ffffff"
-        stroke="#081744"
-        strokeWidth="10"
+        fill="url(#goldComicTitle)"
+        stroke="#071b4f"
+        strokeWidth="13"
+        strokeLinejoin="round"
         paintOrder="stroke fill"
-        fontSize="44"
+        fontSize="66"
         fontWeight="900"
-        letterSpacing="2"
+        letterSpacing="1.5"
         fontFamily="Rubik, sans-serif"
       >
-        ЗА ЛИСОМ
+        БЕГИ ДЕД! БЕГИ!
       </text>
+      {/* Crisp thick snow caps hugging the top rim of the letters */}
+      <path
+        d="M52 67 Q84 52 122 61 Q158 50 198 62 Q238 52 282 61 Q326 49 368 61 Q412 50 456 61 Q502 50 546 61 Q574 55 588 67 Q578 76 552 74 Q508 79 462 72 Q416 78 368 72 Q322 79 276 72 Q226 78 178 72 Q128 79 84 73 Q60 76 52 67 Z"
+        fill="url(#snowCapGrad)"
+        stroke="#061947"
+        strokeWidth="4.5"
+        strokeLinejoin="round"
+      />
     </g>
   </svg>
 );

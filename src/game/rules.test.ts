@@ -34,6 +34,7 @@ import {
   dampAngle,
   dampValue,
   enforceSameLaneClearance,
+  evaluateFoxChimneyApproachArc,
   evaluateFoxRoofEscapeArc,
   evaluateObstacleInteraction,
   evaluateTrackGapCollision,
@@ -713,6 +714,69 @@ test('evaluateFoxRoofEscapeArc slides flush down snowy roof and clears East secu
   assert.equal(endSample.phase, 'road_sprint');
   assert.equal(endSample.x, 0);
   assert.equal(endSample.y, roadGroundY);
+});
+
+test('evaluateFoxChimneyApproachArc keeps Fox cleanly outside chimney brick/rim and vaults above rimTopY before dropping', () => {
+  const workshopX = -18.5;
+  const workshopZ = -16.5;
+  const chimneyLocalX = -4.8;
+  const chimneyLocalZ = -4.8;
+  const rimMinX = -5.91;
+  const rimMaxX = -3.69;
+  const rimTopY = 10.88;
+  const foxSnoutAllowance = 0.35;
+
+  let sawApproach = false;
+  let sawTie = false;
+  let sawVault = false;
+  let sawDrop = false;
+  let minVaultClearanceOverRim = Infinity;
+
+  for (let i = 0; i <= 200; i++) {
+    const p = i / 200;
+    const s = evaluateFoxChimneyApproachArc(p, workshopX, workshopZ, chimneyLocalX, chimneyLocalZ);
+    const localX = s.x - workshopX;
+
+    if (s.phase === 'sneak') {
+      sawApproach = true;
+      assert.ok(
+        localX > rimMaxX + foxSnoutAllowance,
+        `Approach p=${p.toFixed(3)}: Fox clipped chimney rim! localX=${localX.toFixed(2)} <= ${(rimMaxX + foxSnoutAllowance).toFixed(2)}`,
+      );
+    } else if (s.phase === 'tie') {
+      sawTie = true;
+      assert.ok(
+        localX > rimMaxX + foxSnoutAllowance,
+        `TieRope p=${p.toFixed(3)}: Fox stood inside chimney rim! localX=${localX.toFixed(2)}`,
+      );
+      const roofY = computeWarehouseRoofTopY(localX);
+      assert.ok(s.y >= roofY, `Fox clipped roof while tying rope at p=${p.toFixed(3)}`);
+    } else if (s.phase === 'vault') {
+      sawVault = true;
+      // While Fox crosses the brick/rim wall (between inner hole -4.12 and rim outer edge -3.69),
+      // Fox's feet MUST remain strictly ABOVE rimTopY (10.88)!
+      if (localX > -4.12 && localX < rimMaxX + foxSnoutAllowance) {
+        minVaultClearanceOverRim = Math.min(minVaultClearanceOverRim, s.y - rimTopY);
+        assert.ok(
+          s.y > rimTopY + 0.15,
+          `Vault p=${p.toFixed(3)}: Fox clipped into chimney wall at localX=${localX.toFixed(2)}, y=${s.y.toFixed(2)} <= ${rimTopY}`,
+        );
+      }
+    } else if (s.phase === 'drop') {
+      sawDrop = true;
+      // During rappel descent inside the hollow chimney, Fox MUST be dead-center (-4.8)!
+      assert.ok(
+        localX > rimMinX + 0.65 && localX < rimMaxX - 0.65,
+        `Drop p=${p.toFixed(3)}: Fox dropped off-center at localX=${localX.toFixed(2)}`,
+      );
+    }
+  }
+
+  assert.equal(sawApproach, true);
+  assert.equal(sawTie, true);
+  assert.equal(sawVault, true);
+  assert.equal(sawDrop, true);
+  assert.ok(minVaultClearanceOverRim > 0.2, `Expected clean rim clearance, got ${minVaultClearanceOverRim.toFixed(2)}`);
 });
 
 test('shouldOfferLastLifeRewind denies second free rescue once rewind is used and depleted', () => {

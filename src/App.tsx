@@ -186,17 +186,7 @@ export default function App() {
     [hud.stage2Unlocked],
   );
 
-  const handleStartFromLoadingMenu = useCallback(() => {
-    tryEnterMobileFullscreen();
-    setLoadingMenuVisible(false);
-    hasWatchedCutsceneRef.current = true;
-    if (!launchStageOrCustomCutscene(1, true)) {
-      engineRef.current?.playOpeningCutscene(1);
-    }
-  }, [launchStageOrCustomCutscene]);
-
-  const handleEnterMainMenu = useCallback(() => {
-    tryEnterMobileFullscreen();
+  const handleLoadingComplete = useCallback(() => {
     setLoadingMenuVisible(false);
   }, []);
 
@@ -335,24 +325,21 @@ export default function App() {
         onRetryFightQte={handleRetryFightQte}
       />
 
-      {/* Interactive Winter Loading Menu */}
+      {/* Full-Screen Photo-Matched Real Loader (min 10s) -> Auto-Transitions to Blurred Main Menu */}
       <LoadingScreen
         progress={loadProgress}
         visible={loadingMenuVisible}
-        muted={hud.muted}
-        onStartCutscene={handleStartFromLoadingMenu}
-        onEnterMainMenu={handleEnterMainMenu}
-        onToggleMute={handleToggleMute}
+        onComplete={handleLoadingComplete}
       />
 
       {/* Standalone Cutscene Studio Launcher (AI Studio preview ONLY — excluded from WP game build & active gameplay) */}
-      {studioAvailable && (loadingMenuVisible || hud.phase === 'title') && !activeCustomCutscene && (
+      {studioAvailable && !loadingMenuVisible && hud.phase === 'title' && !activeCustomCutscene && (
         <button
           type="button"
           onClick={() => setStudioOpen(true)}
-          className="fixed left-3 top-3 z-[60] flex items-center gap-1.5 rounded-lg border border-amber-400/70 bg-[#0d1629]/95 px-3 py-1.5 text-xs font-black tracking-wide text-amber-200 shadow-lg hover:bg-slate-800 cursor-pointer"
+          className="fixed left-3 top-3 z-[60] flex items-center gap-1.5 rounded-lg border-2 border-[#090d18] bg-[#ffd426] px-3 py-1.5 text-xs font-black tracking-wide text-[#090d18] shadow-[3px_3px_0_#090d18] hover:bg-[#ffe159] cursor-pointer"
         >
-          <Clapperboard className="h-4 w-4 text-amber-400" />
+          <Clapperboard className="h-4 w-4 text-[#090d18]" />
           <span>СТУДИЯ КАТ-СЦЕН</span>
         </button>
       )}

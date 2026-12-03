@@ -342,6 +342,8 @@ export interface SnowballSimState {
   score: number;
   rewindEnergy: number;
   attachedSkiers: AttachedSkier[];
+  /** Uncapped history of every skier/snowboarder/bear/moose collected in Stage 2 (all burst out on finale net crash!) */
+  collectedHistory: AttachedSkier['kind'][];
   /** Total skiers/snowboarders stuck during this run (for end-of-stage stats) */
   stuckTotal: number;
   /** Last distance where a pressed snow trail mark was stamped */

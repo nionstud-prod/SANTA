@@ -146,11 +146,145 @@ float crestRim = clamp(vHillSlope * 0.42, 0.0, 0.18);
 totalEmissiveRadiance += vec3(0.65, 0.88, 1.0) * glint * 0.48 + vec3(0.06, 0.14, 0.32) * crestRim;`,
       );
     }
+
+    // Comic-book cel-shading quantization + Ben-Day shadow halftone dots for track surfaces!
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <dithering_fragment>',
+      `#include <dithering_fragment>
+{
+  float cLuma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
+  float qBand =
+    smoothstep(0.09, 0.17, cLuma) * 0.30 +
+    smoothstep(0.32, 0.43, cLuma) * 0.34 +
+    smoothstep(0.66, 0.78, cLuma) * 0.36;
+  float targetLuma = mix(cLuma, max(0.10, qBand * 1.06), 0.48);
+  vec3 celRgb = gl_FragColor.rgb * (targetLuma / max(cLuma, 0.001));
+  float celGray = dot(celRgb, vec3(0.299, 0.587, 0.114));
+  celRgb = mix(vec3(celGray), celRgb, 1.15);
+  vec2 htCell = fract(gl_FragCoord.xy * 0.15) - 0.5;
+  float htDot = smoothstep(0.30, 0.12, length(htCell));
+  float shadowMask = 1.0 - smoothstep(0.16, 0.44, cLuma);
+  celRgb *= (1.0 - shadowMask * htDot * 0.14);
+  gl_FragColor.rgb = celRgb;
+}`,
+    );
   };
 
+  material.userData.__comicApplied = true;
   material.customProgramCacheKey = () =>
-    `track_hill_v2_${enableSparkle ? 'sp' : 'no'}_${isFlatHorizontalSurface ? 'h' : 'v'}_${enableGapCutout ? 'gap' : 'solid'}`;
+    `track_hill_comic_v3_${enableSparkle ? 'sp' : 'no'}_${isFlatHorizontalSurface ? 'h' : 'v'}_${enableGapCutout ? 'gap' : 'solid'}`;
   material.needsUpdate = true;
+}
+
+/**
+ * Injects bold comic-book cel-shading (3-band quantized lighting, vibrant ink saturation,
+ * Ben-Day halftone dots in shadow regions, and dark-navy Fresnel ink silhouette contour)
+ * into any MeshStandardMaterial. Works identically on Desktop GPU, Mobile, AND Software WebGL!
+ */
+export function applyComicCelShaderToMaterial(
+  material: THREE.MeshStandardMaterial,
+  inkRimStrength = 0.78,
+): void {
+  if (material.userData?.__comicApplied) return;
+  if (material.transparent && material.opacity < 0.72) return;
+  if (material.emissiveIntensity >= 1.35) return;
+
+  material.userData = { ...material.userData, __comicApplied: true };
+  const rimFixed = inkRimStrength.toFixed(2);
+  const prevCompile = material.onBeforeCompile;
+
+  material.onBeforeCompile = (shader, renderer) => {
+    if (prevCompile) {
+      prevCompile(shader, renderer);
+    }
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <dithering_fragment>',
+      `#include <dithering_fragment>
+{
+  float cLuma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
+  float qBand =
+    smoothstep(0.08, 0.16, cLuma) * 0.28 +
+    smoothstep(0.30, 0.41, cLuma) * 0.34 +
+    smoothstep(0.64, 0.76, cLuma) * 0.38;
+  float targetLuma = mix(cLuma, max(0.08, qBand * 1.08), 0.62);
+  vec3 celRgb = gl_FragColor.rgb * (targetLuma / max(cLuma, 0.001));
+  float celGray = dot(celRgb, vec3(0.299, 0.587, 0.114));
+  celRgb = mix(vec3(celGray), celRgb, 1.20);
+  // Subtle comic-book Ben-Day halftone dots in shaded areas
+  vec2 htCell = fract(gl_FragCoord.xy * 0.16) - 0.5;
+  float htDot = smoothstep(0.33, 0.12, length(htCell));
+  float shadowMask = 1.0 - smoothstep(0.14, 0.42, cLuma);
+  celRgb *= (1.0 - shadowMask * htDot * 0.16);
+  // Dark comic ink Fresnel contour rim around 3D volumes
+  float ndvComic = clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
+  float inkRim = 1.0 - smoothstep(0.15, 0.34, ndvComic);
+  celRgb = mix(celRgb, vec3(0.04, 0.05, 0.12), inkRim * ${rimFixed});
+  gl_FragColor.rgb = celRgb;
+}`,
+    );
+  };
+  material.customProgramCacheKey = () => `comic_cel_v1_${rimFixed}`;
+  material.needsUpdate = true;
+}
+
+/**
+ * Traverses any 3D hierarchy (scene, track chunk, vehicle, character, forest, tennis court)
+ * and upgrades all opaque MeshStandardMaterials to the comic-book cel+ink shader style.
+ */
+export function applyComicStyleToHierarchy(
+  root: THREE.Object3D,
+  inkRimStrength = 0.76,
+): void {
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.userData?.__isComicOutline) return;
+    const mat = obj.material;
+    if (Array.isArray(mat)) {
+      for (const m of mat) {
+        if (m instanceof THREE.MeshStandardMaterial) {
+          applyComicCelShaderToMaterial(m, inkRimStrength);
+        }
+      }
+    } else if (mat instanceof THREE.MeshStandardMaterial) {
+      applyComicCelShaderToMaterial(mat, inkRimStrength);
+    }
+  });
+}
+
+const SHARED_COMIC_OUTLINE_MAT = new THREE.MeshBasicMaterial({
+  color: 0x0b0f22,
+  side: THREE.BackSide,
+});
+
+/**
+ * Adds crisp inverted-hull (`BackSide`) dark-navy comic ink outlines to hero character/snowball meshes
+ * so key silhouettes pop dramatically with hand-inked comic linework even on Software WebGL / Mobile!
+ */
+export function addComicInkOutlinesToCharacter(
+  root: THREE.Object3D,
+  scaleFactor = 1.055,
+): void {
+  const targets: THREE.Mesh[] = [];
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.userData?.__isComicOutline || obj.userData?.__hasComicOutline) return;
+    const mat = obj.material;
+    if (mat instanceof THREE.Material && mat.transparent && mat.opacity < 0.75) return;
+    if (obj.geometry) {
+      targets.push(obj);
+    }
+  });
+
+  for (const mesh of targets) {
+    mesh.userData.__hasComicOutline = true;
+    const outline = new THREE.Mesh(mesh.geometry, SHARED_COMIC_OUTLINE_MAT);
+    outline.scale.setScalar(scaleFactor);
+    outline.userData.__isComicOutline = true;
+    outline.castShadow = false;
+    outline.receiveShadow = false;
+    outline.raycast = () => {};
+    mesh.add(outline);
+  }
 }
 
 /**
@@ -415,9 +549,10 @@ export function createCinematicWinterGradeShader() {
       uMotionBlur: { value: 0 },
       uAlarmTint: { value: 0 },
       uNvgBlend: { value: 0 },
-      uGrainAmount: { value: 0.044 },
-      uWarmth: { value: 0.13 },
-      uFlareStrength: { value: 0.045 },
+      uGrainAmount: { value: 0.032 },
+      uWarmth: { value: 0.14 },
+      uFlareStrength: { value: 0.038 },
+      uComicEdgeStrength: { value: 0.72 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -437,12 +572,18 @@ export function createCinematicWinterGradeShader() {
       uniform float uGrainAmount;
       uniform float uWarmth;
       uniform float uFlareStrength;
+      uniform float uComicEdgeStrength;
       varying vec2 vUv;
 
       float hash12(vec2 p) {
         vec3 p3 = fract(vec3(p.xyx) * 0.1031);
         p3 += dot(p3, p3.yzx + 33.33);
         return fract((p3.x + p3.y) * p3.z);
+      }
+
+      float sampleLuma(vec2 p) {
+        vec3 c = texture2D(tDiffuse, clamp(p, 0.0, 1.0)).rgb;
+        return dot(c, vec3(0.299, 0.587, 0.114));
       }
 
       void main() {
@@ -484,6 +625,24 @@ export function createCinematicWinterGradeShader() {
           flare += min(sR, vec3(1.8)) * smoothstep(1.38, 2.25, bR) * weights[i];
         }
         col += flare * vec3(1.04, 0.96, 0.86) * uFlareStrength * (1.0 - uRewindBlend * 0.5) * (1.0 - uNvgBlend);
+
+        // Screen-space Comic-Book Sobel Ink Edge Detection + Vibrant Comic Contrast!
+        if (uComicEdgeStrength > 0.01 && uNvgBlend < 0.85) {
+          vec2 texel = vec2(1.0 / 1280.0, 1.0 / 720.0);
+          float tl = sampleLuma(uv + vec2(-texel.x,  texel.y));
+          float t  = sampleLuma(uv + vec2(     0.0,  texel.y));
+          float tr = sampleLuma(uv + vec2( texel.x,  texel.y));
+          float l  = sampleLuma(uv + vec2(-texel.x,      0.0));
+          float r  = sampleLuma(uv + vec2( texel.x,      0.0));
+          float bl = sampleLuma(uv + vec2(-texel.x, -texel.y));
+          float b  = sampleLuma(uv + vec2(     0.0, -texel.y));
+          float br = sampleLuma(uv + vec2( texel.x, -texel.y));
+          float gx = -tl - 2.0 * l - bl + tr + 2.0 * r + br;
+          float gy = -tl - 2.0 * t - tr + bl + 2.0 * b + br;
+          float edgeMag = sqrt(gx * gx + gy * gy);
+          float inkLine = smoothstep(0.18, 0.44, edgeMag) * uComicEdgeStrength * (1.0 - uNvgBlend);
+          col = mix(col, vec3(0.04, 0.06, 0.14), inkLine * 0.78);
+        }
 
         float luma = dot(col, vec3(0.299, 0.587, 0.114));
         vec3 warmLift = col * vec3(1.0 + uWarmth * 0.52, 1.0 + uWarmth * 0.16, 1.0 - uWarmth * 0.34);

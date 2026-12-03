@@ -48,6 +48,7 @@ import {
   dampAngle,
   dampValue,
   enforceSameLaneClearance,
+  evaluateFoxChimneyApproachArc,
   evaluateFoxRoofEscapeArc,
   evaluateObstacleInteraction,
   evaluateTrackGapCollision,
@@ -103,6 +104,8 @@ import {
 } from './fightQteRules';
 import { SnowballController } from './SnowballController';
 import {
+  addComicInkOutlinesToCharacter,
+  applyComicStyleToHierarchy,
   applyTrackHillAndSparkleShader,
   createCinematicWinterGradeShader,
   createCrackedIceShaderMaterial,
@@ -641,12 +644,19 @@ export class RunnerEngine {
     // 6. Rolling Non-Flat 3-Lane Snowy Track (GPU Hill & Sparkle Shader!) + Winter Village Flanks
     this.snowTrackMat = this.buildTrackEnvironment();
 
-    // 7. Hero Santa "ОХРАНА" & Clever Fox Villain
+    // 7. Hero Santa "ОХРАНА" & Clever Fox Villain (Comic-Book Cel-Shading + Crisp Dark Ink Outlines!)
     this.santa = createSantaHero(this.textures);
+    applyComicStyleToHierarchy(this.santa.root, 0.78);
+    addComicInkOutlinesToCharacter(this.santa.root, 1.052);
     this.scene.add(this.santa.root);
 
     this.fox = createFoxVillain(this.textures);
+    applyComicStyleToHierarchy(this.fox.root, 0.78);
+    addComicInkOutlinesToCharacter(this.fox.root, 1.052);
     this.scene.add(this.fox.root);
+
+    // Apply graphic-novel cel-shading + halftone + ink contour rim across the static city/backdrop world
+    applyComicStyleToHierarchy(this.scene, 0.7);
 
     // 7b. Stage 2 Giant Snowball Downhill World & Finale Cutscene Rigs
     this.snowballCtrl = new SnowballController(this.textures, this.audio, {
@@ -788,6 +798,10 @@ export class RunnerEngine {
       this.startFinaleQteFight();
     } else if (autostart) {
       this.startRun(initialStage);
+      const distParam = Number(searchParams?.get('dist') ?? '0') || 0;
+      if (initialStage === 2 && distParam > 0) {
+        this.snowballCtrl.jumpToDistanceForTester(distParam, 0, 4, this.camera);
+      }
     } else {
       this.setPhase('title');
       this.camera.position.set(3.4, 3.1, 5.9);
@@ -1621,6 +1635,7 @@ export class RunnerEngine {
       mesh.rotation.x = chord.pitch;
       mesh.rotation.z = 0;
     }
+    applyComicStyleToHierarchy(mesh, 0.74);
     this.scene.add(mesh);
     this.obstacles.push({ box, mesh, barrierRig });
   }
@@ -1676,6 +1691,7 @@ export class RunnerEngine {
           : createWinterBillboard(this.textures, side, length);
     // Anchor buildings, billboards & snowdrifts upright with slight foundation sink into hill slope
     mesh.position.set(0, this.groundYAtZ(z) - 0.5, z);
+    applyComicStyleToHierarchy(mesh, 0.72);
     this.scene.add(mesh);
     this.walls.push({ zone, mesh });
   }
@@ -1684,6 +1700,7 @@ export class RunnerEngine {
     const id = this.nextEntityId++;
     const mesh = createStoneTunnel(this.textures);
     mesh.position.set(0, this.groundYAtZ(z) - 0.45, z);
+    applyComicStyleToHierarchy(mesh, 0.72);
     this.scene.add(mesh);
     this.tunnels.push({ id, z, mesh });
   }
@@ -1711,6 +1728,7 @@ export class RunnerEngine {
     const groundY = this.groundYAtZ(z);
     const mesh = createPickupMesh(this.textures, isFrostCrystal, isHeartPickup);
     mesh.position.set(xPos, groundY + y, z);
+    applyComicStyleToHierarchy(mesh, 0.68);
     this.scene.add(mesh);
 
     const shadow = new THREE.Mesh(
@@ -1928,6 +1946,7 @@ export class RunnerEngine {
     // Build full 4-Wall Spacious Gift Warehouse OFF TO THE LEFT OF THE ROAD + Paved Courtyard + Security Fence + "ОХРАНА" Booth!
     const village = createCutsceneVillageSet(this.textures);
     village.root.position.set(0, 0, 0);
+    applyComicStyleToHierarchy(village.root, 0.72);
     this.scene.add(village.root);
     this.cutsceneVillage = village;
 
@@ -2061,10 +2080,11 @@ export class RunnerEngine {
     this.nvgVisualBlend = 0;
 
     this.run = createInitialRunState(2);
-    this.setCityWorldVisible(true);
+    this.setCityWorldVisible(false);
     this.shaderUniforms.uHillSign.value = 0;
     this.shaderUniforms.uScrollDist.value = 0;
     this.snowballCtrl.hideWorld();
+    this.snowballCtrl.prepareFinaleArena();
     this.applyBiomeAtmosphere();
     this.snowfallPoints.visible = true;
 
@@ -2240,19 +2260,20 @@ export class RunnerEngine {
     this.comicCallout = null;
     this.requiredWallHint = 0;
 
-    this.setCityWorldVisible(true);
+    this.setCityWorldVisible(false);
     this.shaderUniforms.uHillSign.value = 0;
     this.shaderUniforms.uScrollDist.value = 0;
     this.snowballCtrl.hideWorld();
+    this.snowballCtrl.prepareFinaleArena();
     this.applyBiomeAtmosphere();
 
     this.cutsceneKind = 'finale_fight';
     this.finaleStyleMode = 'none';
     this.cutsceneElapsed = Math.max(0, startOffset);
     this.cutsceneShotIndex = 0;
-    this.cutsceneTotalShots = 3;
+    this.cutsceneTotalShots = 4;
     this.cutsceneStageTarget = 2;
-    this.cutsceneCaption = 'У подножия горы снежный ком тает…';
+    this.cutsceneCaption = '';
     this.cutsceneFadeOpacity = 0;
     this.cutsceneSpyHudActive = false;
     this.cutsceneSpyLocked = false;
@@ -2394,6 +2415,7 @@ export class RunnerEngine {
       const rect = this.container.getBoundingClientRect();
       this.camera.fov = this.computeResponsiveFov(rect.width || 1280, rect.height || 720);
       this.camera.updateProjectionMatrix();
+      this.snowballCtrl.applyCameraImmediate(this.camera);
       this.setPhase('playing');
       this.triggerComicCallout('СНЕЖНЫЙ КОМ!', 'cyan', 50, 22, -4, 1.3, true);
       if (!this.contextLost) this.renderFrame();
@@ -3622,25 +3644,25 @@ export class RunnerEngine {
         10,
       );
 
-      if (p < 0.24) {
-        // Phase 1a: Sneak cleanly up the sloped snowy roof right up to the chimney right rim (zero clipping!)
-        const roofP = THREE.MathUtils.smoothstep(p, 0.02, 0.24);
-        const startLocalX = -0.9;
-        const endLocalX = -3.55;
-        const localX = THREE.MathUtils.lerp(startLocalX, endLocalX, roofP);
-        const fx = village.workshopPos.x + localX;
-        const fy = baseY + computeWarehouseRoofTopY(localX) + 0.04;
-        const fz = THREE.MathUtils.lerp(village.chimneyTopPos.z + 2.4, village.chimneyTopPos.z + 0.15, roofP);
-        this.fox.root.position.set(fx, fy, fz);
+      // Collision-free rooftop chimney approach, rope-tying, high rim vault, and hollow flue rappel!
+      const chimneySample = evaluateFoxChimneyApproachArc(
+        p,
+        village.workshopPos.x,
+        village.workshopPos.z,
+      );
+
+      if (chimneySample.phase === 'sneak') {
+        // Phase 1a: Sneak cleanly up the sloped snowy roof, stopping safely OUTSIDE the chimney rim!
+        this.fox.root.position.set(chimneySample.x, baseY + chimneySample.y, chimneySample.z);
         const sneak = Math.sin(t * 10.5);
         this.blendFoxPose(
           {
-            rootYaw: Math.PI * 0.5,
+            rootYaw: chimneySample.yaw,
             bodyY: Math.abs(sneak) * 0.06,
-            bodyRotX: -0.26,
+            bodyRotX: -0.24,
             bodyRotZ: sneak * 0.05,
             headRotX: 0.14,
-            headRotY: Math.sin(t * 4.2) * 0.38,
+            headRotY: Math.sin(t * 4.2) * 0.34,
             leftLegX: sneak * 0.54,
             rightLegX: -sneak * 0.54,
             leftArmX: 0.62 - sneak * 0.25,
@@ -3655,16 +3677,16 @@ export class RunnerEngine {
           dt,
           14,
         );
-      } else if (p < 0.56) {
-        // Phase 1b: Interactive two-handed rope-tying around the right rim of the chimney!
+      } else if (chimneySample.phase === 'tie') {
+        // Phase 1b: Stand cleanly OUTSIDE the chimney brickwork & tie the rope around the rim with both paws!
         const tieP = THREE.MathUtils.clamp((p - 0.24) / 0.32, 0, 1);
         const tieWave = Math.sin(tieP * Math.PI * 5.0);
-        const pullTug = tieP > 0.7 ? Math.sin((tieP - 0.7) / 0.3 * Math.PI) : 0;
-        const rimLocalX = -3.65;
-        const fx = village.workshopPos.x + rimLocalX + pullTug * 0.16;
-        const fy = baseY + computeWarehouseRoofTopY(rimLocalX) + 0.06 + THREE.MathUtils.smoothstep(tieP, 0, 0.2) * 0.22;
-        const fz = village.chimneyTopPos.z + 0.05;
-        this.fox.root.position.set(fx, fy, fz);
+        const pullTug = tieP > 0.7 ? Math.sin(((tieP - 0.7) / 0.3) * Math.PI) : 0;
+        this.fox.root.position.set(
+          chimneySample.x + pullTug * 0.14,
+          baseY + chimneySample.y,
+          chimneySample.z,
+        );
 
         if (tieP > 0.15 && !this.cutscenePlayedCues.has(10)) {
           this.cutscenePlayedCues.add(10);
@@ -3674,48 +3696,41 @@ export class RunnerEngine {
 
         this.blendFoxPose(
           {
-            rootYaw: Math.PI * 0.5,
-            bodyY: -0.04 - pullTug * 0.06,
-            bodyRotX: -0.32 + pullTug * 0.2,
-            bodyRotZ: tieWave * 0.06,
-            headRotX: -0.18 + pullTug * 0.14,
+            rootYaw: chimneySample.yaw,
+            bodyY: -0.04 - pullTug * 0.05,
+            bodyRotX: -0.24 + pullTug * 0.18,
+            bodyRotZ: tieWave * 0.05,
+            headRotX: -0.16 + pullTug * 0.14,
             headRotY: tieWave * 0.14,
-            leftLegX: 0.24,
-            rightLegX: -0.2,
-            // Alternating looping paw motion wrapping rope FORWARD around the chimney rim then tugging tight!
-            leftArmX: 1.42 + tieWave * 0.32 - pullTug * 0.32,
-            leftArmY: -0.25 + tieWave * 0.22,
-            leftArmZ: 0.22 + Math.cos(tieP * Math.PI * 5.0) * 0.18,
-            rightArmX: 1.42 - tieWave * 0.32 - pullTug * 0.32,
-            rightArmY: 0.25 - tieWave * 0.22,
-            rightArmZ: -0.22 - Math.cos(tieP * Math.PI * 5.0) * 0.18,
+            leftLegX: 0.22,
+            rightLegX: -0.18,
+            // Alternating looping paw motion reaching forward to tie the knot around the rim (torso stays clear!)
+            leftArmX: 1.45 + tieWave * 0.3 - pullTug * 0.3,
+            leftArmY: -0.22 + tieWave * 0.2,
+            leftArmZ: 0.2 + Math.cos(tieP * Math.PI * 5.0) * 0.16,
+            rightArmX: 1.45 - tieWave * 0.3 - pullTug * 0.3,
+            rightArmY: 0.22 - tieWave * 0.2,
+            rightArmZ: -0.2 - Math.cos(tieP * Math.PI * 5.0) * 0.16,
             tailX: 0.05,
             tailY: Math.sin(t * 8.5) * 0.28,
           },
           dt,
           16,
         );
-      } else if (p < 0.72) {
-        // Phase 1c: Climb onto chimney rim edge, grab vertical rope with both paws & hop into hollow opening!
+      } else if (chimneySample.phase === 'vault') {
+        // Phase 1c: High vertical vault strictly ABOVE the snowy rim before entering the hollow center!
         const hopP = THREE.MathUtils.clamp((p - 0.56) / 0.16, 0, 1);
         const hopEase = hopP * hopP * (3 - 2 * hopP);
-        const startX = village.workshopPos.x - 3.65;
-        const startY = baseY + computeWarehouseRoofTopY(-3.65) + 0.28;
-        const fx = THREE.MathUtils.lerp(startX, village.chimneyTopPos.x, hopEase);
-        const fz = THREE.MathUtils.lerp(village.chimneyTopPos.z + 0.05, village.chimneyTopPos.z, hopEase);
-        const rimHopArc = Math.sin(hopP * Math.PI) * 1.15;
-        const fy = THREE.MathUtils.lerp(startY, baseY + 10.72, hopEase) + rimHopArc;
-        this.fox.root.position.set(fx, fy, fz);
+        this.fox.root.position.set(chimneySample.x, baseY + chimneySample.y, chimneySample.z);
 
         this.blendFoxPose(
           {
-            rootYaw: THREE.MathUtils.lerp(Math.PI * 0.5, Math.PI, hopEase),
+            rootYaw: chimneySample.yaw,
             bodyY: 0,
             bodyRotX: -0.14 * (1 - hopEase) - 0.06 * hopEase,
             bodyRotZ: 0,
             headRotX: -0.12,
             headRotY: 0,
-            // Both paws reach high overhead & forward to grip the taut spy rope!
             leftArmX: 2.52,
             leftArmY: 0,
             leftArmZ: 0.26,
@@ -3737,13 +3752,11 @@ export class RunnerEngine {
           this.audio.playCutsceneSwoosh();
           this.triggerComicCallout('СПУСК!', 'cyan', 26, 26, -7, 1.5, true);
         }
-        const dropP = THREE.MathUtils.smoothstep(p, 0.72, 0.98);
-        const fy = baseY + THREE.MathUtils.lerp(10.72, 5.4, dropP);
-        this.fox.root.position.set(village.chimneyTopPos.x, fy, village.chimneyTopPos.z);
+        this.fox.root.position.set(chimneySample.x, baseY + chimneySample.y, chimneySample.z);
         const handOverHand = Math.sin(t * 14);
         this.blendFoxPose(
           {
-            rootYaw: Math.PI,
+            rootYaw: chimneySample.yaw,
             bodyY: 0,
             bodyRotX: -0.06,
             bodyRotZ: handOverHand * 0.04,
